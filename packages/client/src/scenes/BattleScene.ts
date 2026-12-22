@@ -73,6 +73,10 @@ export class BattleScene extends Phaser.Scene {
   private callbacks: BattleSceneCallbacks = {};
 
   private unitVisuals = new Map<number, EntityVisual>();
+  private towerSprites = new Map<number, Phaser.GameObjects.Image>();
+  private baseLeftSprite: Phaser.GameObjects.Image | null = null;
+  private baseRightSprite: Phaser.GameObjects.Image | null = null;
+  private arenaBgImage: Phaser.GameObjects.Image | null = null;
   private arenaGraphics!: Phaser.GameObjects.Graphics;
   private centerGraphics!: Phaser.GameObjects.Graphics;
   private baseLeftGraphics!: Phaser.GameObjects.Graphics;
@@ -103,10 +107,10 @@ export class BattleScene extends Phaser.Scene {
     maxTtl: number;
   }> = [];
 
-  // World-to-screen mapping for 1280x720 landscape viewport
-  private readonly marginX = 70;
-  private readonly laneCenterY = 365;
-  private readonly lanePixelHeight = 310;
+  // World-to-screen mapping aligned to the 1280x720 HD-2D cobblestone war-road
+  private readonly marginX = 76;
+  private readonly laneCenterY = 398;
+  private readonly lanePixelHeight = 228;
 
   constructor() {
     super(BattleScene.KEY);
@@ -416,8 +420,14 @@ export class BattleScene extends Phaser.Scene {
   }
 
   public preload(): void {
+    const v = 'v3';
+    this.load.image('env_arena_bg', `assets/env/arena_bg.jpg?${v}`);
+    this.load.image('env_base_left', `assets/env/base_left.png?${v}`);
+    this.load.image('env_base_right', `assets/env/base_right.png?${v}`);
+    this.load.image('env_tower_left', `assets/env/tower_left.png?${v}`);
+    this.load.image('env_tower_right', `assets/env/tower_right.png?${v}`);
     for (const unitType of UNIT_SPRITE_TYPES) {
-      this.load.spritesheet(unitTextureKey(unitType), `assets/sprites/${unitType}.png`, {
+      this.load.spritesheet(unitTextureKey(unitType), `assets/sprites/${unitType}.png?${v}`, {
         frameWidth: 128,
         frameHeight: 128,
       });
@@ -434,21 +444,27 @@ export class BattleScene extends Phaser.Scene {
         const base = rowIdx * framesPerRow;
         const walkKey = unitAnimKey(unitType, side, 'walk');
         if (!this.anims.exists(walkKey)) {
-          this.anims.create({
-            key: walkKey,
-            frames: this.anims.generateFrameNumbers(textureKey, { start: base, end: base + 3 }),
-            frameRate: unitType === 'broodling' ? 11 : 8,
-            repeat: -1,
-          });
+          const walkFrames = this.anims.generateFrameNumbers(textureKey, { start: base, end: base + 3 });
+          if (walkFrames.length > 0) {
+            this.anims.create({
+              key: walkKey,
+              frames: walkFrames,
+              frameRate: unitType === 'broodling' ? 11 : 8,
+              repeat: -1,
+            });
+          }
         }
         const atkKey = unitAnimKey(unitType, side, 'attack');
         if (!this.anims.exists(atkKey)) {
-          this.anims.create({
-            key: atkKey,
-            frames: this.anims.generateFrameNumbers(textureKey, { start: base + 4, end: base + 5 }),
-            frameRate: 12,
-            repeat: 0,
-          });
+          const atkFrames = this.anims.generateFrameNumbers(textureKey, { start: base + 4, end: base + 5 });
+          if (atkFrames.length > 0) {
+            this.anims.create({
+              key: atkKey,
+              frames: atkFrames,
+              frameRate: 12,
+              repeat: 0,
+            });
+          }
         }
       });
     }
@@ -457,11 +473,18 @@ export class BattleScene extends Phaser.Scene {
   public create(): void {
     this.registerUnitAnimations();
 
+    if (this.textures.exists('env_arena_bg')) {
+      this.arenaBgImage = this.add
+        .image(this.scale.width / 2, this.scale.height / 2, 'env_arena_bg')
+        .setDisplaySize(this.scale.width, this.scale.height)
+        .setDepth(-30);
+    }
+
     this.arenaGraphics = this.add.graphics().setDepth(-20);
     this.centerGraphics = this.add.graphics().setDepth(-10);
     this.baseLeftGraphics = this.add.graphics().setDepth(-5);
     this.baseRightGraphics = this.add.graphics().setDepth(-5);
-    this.towerGraphics = this.add.graphics().setDepth(5);
+    this.towerGraphics = this.add.graphics().setDepth(750);
     this.eventOverlayGraphics = this.add.graphics().setDepth(850);
     this.fxGraphics = this.add.graphics().setDepth(900);
 
@@ -1020,36 +1043,15 @@ export class BattleScene extends Phaser.Scene {
     const topY = this.laneCenterY - this.lanePixelHeight / 2;
     const width = rightX - leftX;
 
-    // Fire Emblem tactical stone-and-turf battlefield map
-    g.fillStyle(0x1b201c, 1);
-    g.fillRoundedRect(leftX, topY, width, this.lanePixelHeight, 6);
-
-    // Subtle checkerboard tactical map tiles
-    const tileCols = 24;
-    const tileRows = 7;
-    const tileW = width / tileCols;
-    const tileH = this.lanePixelHeight / tileRows;
-    for (let r = 0; r < tileRows; r++) {
-      for (let c = 0; c < tileCols; c++) {
-        const isRoad = r === 3;
-        const alt = (r + c) % 2 === 0;
-        const tileColor = isRoad
-          ? alt
-            ? 0x292522
-            : 0x24201d
-          : alt
-            ? 0x1e2620
-            : 0x1a211c;
-        g.fillStyle(tileColor, 1);
-        g.fillRect(leftX + c * tileW + 1, topY + r * tileH + 1, tileW - 2, tileH - 2);
-      }
+    if (!this.arenaBgImage) {
+      // Fallback tactical stone-and-turf battlefield when image not loaded
+      g.fillStyle(0x1b201c, 1);
+      g.fillRoundedRect(leftX, topY, width, this.lanePixelHeight, 6);
     }
 
-    // Burnished brass battlefield border frame
-    g.lineStyle(2, 0x8f7242, 0.78);
-    g.strokeRoundedRect(leftX, topY, width, this.lanePixelHeight, 6);
-    g.lineStyle(1, 0x3b352c, 0.9);
-    g.strokeRoundedRect(leftX + 3, topY + 3, width - 6, this.lanePixelHeight - 6, 4);
+    // Subtle burnished-brass tactical lane markers framing the war road
+    g.lineStyle(1, 0xc8a45c, 0.24);
+    g.strokeRoundedRect(leftX - 8, topY - 4, width + 16, this.lanePixelHeight + 8, 8);
   }
 
   private drawBases(): void {
@@ -1064,28 +1066,39 @@ export class BattleScene extends Phaser.Scene {
       const bannerColor = palette.bannerHex;
       const trimColor = palette.trimHex;
 
-      // Stone castle bastion
-      g.fillStyle(palette.stoneTintHex, 1);
-      g.lineStyle(2, trimColor, 0.95);
-      g.fillRoundedRect(bx - 30, by - 58, 60, 116, 4);
-      g.strokeRoundedRect(bx - 30, by - 58, 60, 116, 4);
+      // Grounded tactical aura ring under the fortress keep
+      g.fillStyle(bannerColor, 0.16);
+      g.fillEllipse(bx, by + 56, 124, 34);
+      g.lineStyle(2, trimColor, 0.72);
+      g.strokeEllipse(bx, by + 56, 124, 34);
 
-      // Crenellations
-      g.fillStyle(0x524e5c, 1);
-      for (let i = -46; i <= 36; i += 20) {
-        g.fillRect(bx - 32, by + i, 8, 12);
-        g.fillRect(bx + 24, by + i, 8, 12);
+      const texKey = side === 'left' ? 'env_base_left' : 'env_base_right';
+      if (this.textures.exists(texKey)) {
+        const existing = side === 'left' ? this.baseLeftSprite : this.baseRightSprite;
+        if (!existing) {
+          const sprite = this.add
+            .image(bx, by - 12, texKey)
+            .setDisplaySize(134, 184)
+            .setOrigin(0.5, 0.56)
+            .setDepth(by - 20);
+          if (side === 'left') this.baseLeftSprite = sprite;
+          else this.baseRightSprite = sprite;
+        } else {
+          existing.setPosition(bx, by - 12);
+        }
+        // Apply subtle cosmetic tint when using a non-classic theme
+        const targetSprite = side === 'left' ? this.baseLeftSprite : this.baseRightSprite;
+        if (targetSprite) {
+          if (cosmeticId === 'classic') targetSprite.clearTint();
+          else targetSprite.setTint(palette.trimHex);
+        }
+      } else {
+        // Fallback bastion if texture unavailable
+        g.fillStyle(palette.stoneTintHex, 1);
+        g.lineStyle(2, trimColor, 0.95);
+        g.fillRoundedRect(bx - 30, by - 58, 60, 116, 4);
+        g.strokeRoundedRect(bx - 30, by - 58, 60, 116, 4);
       }
-
-      // Heraldic faction keep banner
-      g.fillStyle(bannerColor, 0.95);
-      g.lineStyle(2, trimColor, 0.9);
-      g.fillRect(bx - 16, by - 36, 32, 72);
-      g.strokeRect(bx - 16, by - 36, 32, 72);
-
-      // Gold heraldic crest diamond
-      g.fillStyle(trimColor, 0.95);
-      g.fillCircle(bx, by, 7);
     };
 
     drawBase(this.baseLeftGraphics, 'left');
@@ -1132,44 +1145,54 @@ export class BattleScene extends Phaser.Scene {
   private drawTowers(): void {
     const g = this.towerGraphics;
     g.clear();
+    const aliveIds = new Set<number>();
 
     for (const t of this.state.towers) {
       if (t.hp <= 0) continue;
+      aliveIds.add(t.id);
       const px = this.worldToScreenX(t.x);
       const py = this.worldToScreenY(t.y);
       const isLeft = t.side === 'left';
-      const dir = isLeft ? 1 : -1;
-      const cosmeticId = isLeft ? this.leftCosmetic : this.rightCosmetic;
-      const palette = getCosmeticColors(cosmeticId, t.side);
-      const bannerColor = palette.bannerHex;
-      const rimColor = palette.trimHex;
+      const texKey = isLeft ? 'env_tower_left' : 'env_tower_right';
 
-      // Stone watchtower bastion
-      g.fillStyle(0x45414f, 1);
-      g.lineStyle(2, 0xb69352, 0.95);
-      g.fillRect(px - 15, py - 15, 30, 30);
-      g.strokeRect(px - 15, py - 15, 30, 30);
-
-      // Faction pennant roof
-      g.fillStyle(bannerColor, 0.95);
-      g.fillRect(px - 10, py - 10, 20, 20);
-
-      // Ballista / cannon embrasure
-      g.fillStyle(0xd8d2c5, 0.95);
-      g.fillRect(dir > 0 ? px : px - 18, py - 3, 18, 6);
-      g.fillStyle(0xd4a648, 1);
-      g.fillCircle(px, py, 4);
+      if (this.textures.exists(texKey)) {
+        let spr = this.towerSprites.get(t.id);
+        if (!spr) {
+          spr = this.add
+            .image(px, py - 8, texKey)
+            .setDisplaySize(54, 64)
+            .setOrigin(0.5, 0.65);
+          this.towerSprites.set(t.id, spr);
+        }
+        spr.setPosition(px, py - 8);
+        spr.setDepth(py);
+      } else {
+        const cosmeticId = isLeft ? this.leftCosmetic : this.rightCosmetic;
+        const palette = getCosmeticColors(cosmeticId, t.side);
+        g.fillStyle(0x45414f, 1);
+        g.lineStyle(2, 0xb69352, 0.95);
+        g.fillRect(px - 15, py - 15, 30, 30);
+        g.strokeRect(px - 15, py - 15, 30, 30);
+        g.fillStyle(palette.bannerHex, 0.95);
+        g.fillRect(px - 10, py - 10, 20, 20);
+      }
 
       // Tower HP bar
-      const barW = 34;
+      const barW = 40;
       const barH = 5;
-      const barX = px - barW / 2;
-      const barY = py - 24;
       const ratio = Math.max(0, Math.min(1, t.hp / t.maxHp));
+      const barColor = isLeft ? 0x5a90f5 : 0xde5656;
       g.fillStyle(0x141218, 0.92);
-      g.fillRect(barX, barY, barW, barH);
-      g.fillStyle(rimColor, 1);
-      g.fillRect(barX, barY, barW * ratio, barH);
+      g.fillRect(px - barW / 2, py - 46, barW, barH);
+      g.fillStyle(barColor, 1);
+      g.fillRect(px - barW / 2, py - 46, barW * ratio, barH);
+    }
+
+    for (const [id, spr] of this.towerSprites.entries()) {
+      if (!aliveIds.has(id)) {
+        spr.destroy();
+        this.towerSprites.delete(id);
+      }
     }
   }
 
@@ -1265,6 +1288,10 @@ export class BattleScene extends Phaser.Scene {
       v.destroy();
     }
     this.unitVisuals.clear();
+    for (const spr of this.towerSprites.values()) {
+      spr.destroy();
+    }
+    this.towerSprites.clear();
   }
 
   private emitHudSync(): void {

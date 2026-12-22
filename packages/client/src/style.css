@@ -210,11 +210,11 @@ a:focus-visible {
 .gold-readout {
   display: flex;
   flex-direction: column;
-  min-width: 82px;
+  min-width: 72px;
 }
 
 .btn-tech {
-  min-width: 96px;
+  min-width: 84px;
   padding: 4px 8px;
   border-color: var(--left-border);
   background: var(--left-tint);
@@ -267,7 +267,7 @@ a:focus-visible {
 
 .btn-build {
   padding: 4px 8px;
-  min-width: 56px;
+  min-width: 48px;
   font-size: 11px;
 }
 
@@ -391,7 +391,7 @@ a:focus-visible {
 }
 
 .slot-btn {
-  width: 28px;
+  width: 24px;
   height: 36px;
   border-radius: 4px;
   border: 1px dashed var(--border-subtle);

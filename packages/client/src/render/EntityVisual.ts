@@ -177,7 +177,8 @@ export class EntityVisual {
   private playWalk(): void {
     if (!this.sprite) return;
     const key = unitAnimKey(this.unitType, this.side, 'walk');
-    if (this.sprite.anims.animationManager.exists(key)) {
+    const anim = this.sprite.anims.animationManager.get(key);
+    if (anim && anim.frames.length > 0) {
       this.sprite.play(key, true);
     }
   }
@@ -185,7 +186,8 @@ export class EntityVisual {
   public playAttack(): void {
     if (!this.sprite || !this.sprite.active || this.isAttacking) return;
     const key = unitAnimKey(this.unitType, this.side, 'attack');
-    if (this.sprite.anims.animationManager.exists(key)) {
+    const anim = this.sprite.anims.animationManager.get(key);
+    if (anim && anim.frames.length > 0) {
       this.isAttacking = true;
       this.sprite.play(key, true);
     }
