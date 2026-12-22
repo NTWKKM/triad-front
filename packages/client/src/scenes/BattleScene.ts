@@ -31,8 +31,8 @@ import {
 } from '../net/pvpClient.js';
 import { audioManager } from '../audio/AudioManager.js';
 import {
+  ALL_UNIT_SPRITE_IDS,
   EntityVisual,
-  UNIT_SPRITE_TYPES,
   unitAnimKey,
   unitTextureKey,
 } from '../render/EntityVisual.js';
@@ -420,14 +420,18 @@ export class BattleScene extends Phaser.Scene {
   }
 
   public preload(): void {
-    const v = 'v3';
+    const v = 'v4';
     this.load.image('env_arena_bg', `assets/env/arena_bg.jpg?${v}`);
     this.load.image('env_base_left', `assets/env/base_left.png?${v}`);
     this.load.image('env_base_right', `assets/env/base_right.png?${v}`);
+    this.load.image('env_base_swarm_left', `assets/env/base_swarm_left.png?${v}`);
+    this.load.image('env_base_swarm_right', `assets/env/base_swarm_right.png?${v}`);
+    this.load.image('env_base_mech_left', `assets/env/base_mech_left.png?${v}`);
+    this.load.image('env_base_mech_right', `assets/env/base_mech_right.png?${v}`);
     this.load.image('env_tower_left', `assets/env/tower_left.png?${v}`);
     this.load.image('env_tower_right', `assets/env/tower_right.png?${v}`);
-    for (const unitType of UNIT_SPRITE_TYPES) {
-      this.load.spritesheet(unitTextureKey(unitType), `assets/sprites/${unitType}.png?${v}`, {
+    for (const spriteId of ALL_UNIT_SPRITE_IDS) {
+      this.load.spritesheet(unitTextureKey(spriteId), `assets/sprites/${spriteId}.png?${v}`, {
         frameWidth: 128,
         frameHeight: 128,
       });
@@ -436,25 +440,25 @@ export class BattleScene extends Phaser.Scene {
 
   private registerUnitAnimations(): void {
     const framesPerRow = 6;
-    for (const unitType of UNIT_SPRITE_TYPES) {
-      const textureKey = unitTextureKey(unitType);
+    for (const spriteId of ALL_UNIT_SPRITE_IDS) {
+      const textureKey = unitTextureKey(spriteId);
       if (!this.textures.exists(textureKey)) continue;
-      const sides = unitType === 'boss' ? (['left', 'right', 'neutral'] as const) : (['left', 'right'] as const);
+      const sides = spriteId === 'boss' ? (['left', 'right', 'neutral'] as const) : (['left', 'right'] as const);
       sides.forEach((side, rowIdx) => {
         const base = rowIdx * framesPerRow;
-        const walkKey = unitAnimKey(unitType, side, 'walk');
+        const walkKey = unitAnimKey(spriteId, side, 'walk');
         if (!this.anims.exists(walkKey)) {
           const walkFrames = this.anims.generateFrameNumbers(textureKey, { start: base, end: base + 3 });
           if (walkFrames.length > 0) {
             this.anims.create({
               key: walkKey,
               frames: walkFrames,
-              frameRate: unitType === 'broodling' ? 11 : 8,
+              frameRate: spriteId === 'broodling' || spriteId === 'swarm_melee' ? 11 : 8,
               repeat: -1,
             });
           }
         }
-        const atkKey = unitAnimKey(unitType, side, 'attack');
+        const atkKey = unitAnimKey(spriteId, side, 'attack');
         if (!this.anims.exists(atkKey)) {
           const atkFrames = this.anims.generateFrameNumbers(textureKey, { start: base + 4, end: base + 5 });
           if (atkFrames.length > 0) {
@@ -1020,7 +1024,8 @@ export class BattleScene extends Phaser.Scene {
 
       if (!visual) {
         const pixelRadius = Math.max(8, u.radius * pxScale * 0.72);
-        visual = new EntityVisual(this, u, px, py, pixelRadius);
+        const race = u.side === 'neutral' ? undefined : this.state.players[u.side].race;
+        visual = new EntityVisual(this, u, px, py, pixelRadius, {}, race);
         this.unitVisuals.set(u.id, visual);
       }
       visual.sync(px, py, u.hp, u.maxHp, u.shield, u.side);
@@ -1072,7 +1077,13 @@ export class BattleScene extends Phaser.Scene {
       g.lineStyle(2, trimColor, 0.72);
       g.strokeEllipse(bx, by + 56, 124, 34);
 
-      const texKey = side === 'left' ? 'env_base_left' : 'env_base_right';
+      const sideRace = this.state?.players[side]?.race ?? (side === 'left' ? this.leftRace : this.rightRace);
+      const texKey =
+        sideRace === 'swarm'
+          ? `env_base_swarm_${side}`
+          : sideRace === 'mech'
+            ? `env_base_mech_${side}`
+            : `env_base_${side}`;
       if (this.textures.exists(texKey)) {
         const existing = side === 'left' ? this.baseLeftSprite : this.baseRightSprite;
         if (!existing) {
@@ -1084,6 +1095,7 @@ export class BattleScene extends Phaser.Scene {
           if (side === 'left') this.baseLeftSprite = sprite;
           else this.baseRightSprite = sprite;
         } else {
+          existing.setTexture(texKey);
           existing.setPosition(bx, by - 12);
         }
         // Apply subtle cosmetic tint when using a non-classic theme

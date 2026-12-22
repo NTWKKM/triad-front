@@ -269,16 +269,99 @@ def make_frame(
     return frame
 
 
+def apply_race_variant(base: Image.Image, variant: str | None) -> Image.Image:
+    """Apply distinct faction material/glow styling for Swarm and Mech core units."""
+    if not variant:
+        return base
+    out = base.copy()
+    w, h = out.size
+    px = out.load()
+
+    if variant == "swarm_ranged":
+        # Bioluminescent venom-emerald/violet spitter carapace + dorsal acid glow
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a < 16:
+                    continue
+                lum = (r + g + b) / 3.0
+                if lum > 110:
+                    r = min(255, int(r * 0.78 + 45))
+                    g = min(255, int(g * 1.12 + 30))
+                    b = min(255, int(b * 0.92 + 18))
+                else:
+                    r = int(r * 0.92)
+                    g = min(255, int(g * 1.06))
+                    b = min(255, int(b * 1.10))
+                px[x, y] = (r, g, b, a)
+        d = ImageDraw.Draw(out)
+        d.ellipse((46, 36, 78, 56), fill=(118, 240, 126, 110))
+        d.ellipse((54, 41, 70, 51), fill=(210, 255, 160, 180))
+    elif variant == "swarm_siege":
+        # Molten-acid Hive Mortar glow on abdomen
+        d = ImageDraw.Draw(out)
+        d.ellipse((20, 56, 62, 92), fill=(164, 245, 76, 105))
+        d.ellipse((30, 64, 52, 82), fill=(228, 255, 128, 175))
+    elif variant == "mech_melee":
+        # Brushed steel-brass Striker with bright cyan energy visor/blade
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a < 16:
+                    continue
+                r = min(255, int(r * 0.92 + 12))
+                g = min(255, int(g * 0.98 + 14))
+                b = min(255, int(b * 1.08 + 18))
+                px[x, y] = (r, g, b, a)
+        d = ImageDraw.Draw(out)
+        d.ellipse((68, 34, 86, 46), fill=(92, 232, 255, 155))
+    elif variant == "mech_ranged":
+        # Rail-Gunner Mech with glowing cyan rail-cannon muzzle
+        d = ImageDraw.Draw(out)
+        d.rectangle((66, 28, 106, 36), fill=(72, 224, 255, 175))
+        d.ellipse((98, 25, 114, 39), fill=(180, 248, 255, 210))
+    elif variant == "mech_tank":
+        # Heavy copper-brass Dreadnought with glowing amber furnace core
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a < 16:
+                    continue
+                r = min(255, int(r * 1.08 + 14))
+                g = min(255, int(g * 0.96 + 6))
+                b = int(b * 0.80)
+                px[x, y] = (r, g, b, a)
+        d = ImageDraw.Draw(out)
+        d.ellipse((56, 30, 74, 42), fill=(255, 196, 68, 175))
+    elif variant == "mech_siege":
+        # Burnished iron-and-brass Steam Mortar with glowing furnace core
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a < 16:
+                    continue
+                r = min(255, int(r * 1.06 + 10))
+                g = min(255, int(g * 0.95 + 4))
+                b = int(b * 0.82)
+                px[x, y] = (r, g, b, a)
+        d = ImageDraw.Draw(out)
+        d.ellipse((86, 44, 108, 62), fill=(255, 168, 52, 165))
+
+    return out
+
+
 def build_spritesheet(
     src_path: Path,
     dst_path: Path,
     is_boss: bool,
     fill_ratio: float,
     remove_inner: bool = True,
+    variant: str | None = None,
 ) -> None:
     raw = Image.open(src_path)
     cutout = remove_white_background(raw, remove_inner=remove_inner)
     base = normalize_character(cutout, fill_ratio=fill_ratio)
+    base = apply_race_variant(base, variant)
 
     teams = ["left", "right", "neutral"] if is_boss else ["left", "right"]
     sheet = Image.new(
@@ -326,6 +409,33 @@ def main() -> int:
             is_boss=(unit_type == "boss"),
             fill_ratio=fill,
             remove_inner=(unit_type != "paladin"),
+        )
+
+    # Also build distinct Swarm and Mech core unit spritesheets from Nano Banana renders
+    race_variants = [
+        ("swarm_melee", "broodling", 0.86, True, None),
+        ("swarm_ranged", "broodling", 0.84, True, "swarm_ranged"),
+        ("swarm_tank", "broodmother", 0.86, True, None),
+        ("swarm_siege", "broodmother", 0.88, True, "swarm_siege"),
+        ("mech_melee", "titan", 0.78, True, "mech_melee"),
+        ("mech_ranged", "titan", 0.80, True, "mech_ranged"),
+        ("mech_tank", "tank", 0.88, True, "mech_tank"),
+        ("mech_siege", "siege", 0.88, True, "mech_siege"),
+    ]
+    for out_name, base_key, fill_ratio, rem_inner, variant in race_variants:
+        src_str = mapping.get(base_key)
+        if not src_str:
+            continue
+        src = Path(src_str)
+        if not src.exists():
+            continue
+        build_spritesheet(
+            src,
+            out_dir / f"{out_name}.png",
+            is_boss=False,
+            fill_ratio=fill_ratio,
+            remove_inner=rem_inner,
+            variant=variant,
         )
     return 0
 

@@ -242,10 +242,146 @@ def build_tower(side: str) -> None:
     print(f"Built {dst} ({w}x{h})")
 
 
+def build_swarm_hive(side: str) -> None:
+    w, h = 160, 220
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    is_left = side == "left"
+    accent = (74, 152, 245) if is_left else (218, 66, 76)
+    bio_glow = (168, 242, 92) if is_left else (255, 186, 62)
+    chitin_dark = (42, 34, 48, 255)
+    chitin_mid = (66, 52, 68, 255)
+    chitin_hi = (98, 78, 96, 255)
+    ink = (20, 18, 24, 255)
+
+    # Contact shadow
+    d.ellipse((14, h - 42, w - 14, h - 8), fill=(10, 8, 14, 160))
+
+    # Jagged organic chitin spires
+    d.polygon(
+        [(38, 178), (22, 74), (48, 24), (72, 88), (68, 178)],
+        fill=chitin_dark,
+        outline=ink,
+    )
+    d.polygon(
+        [(92, 178), (88, 72), (118, 18), (138, 86), (124, 178)],
+        fill=chitin_dark,
+        outline=ink,
+    )
+    # Main central organic hive mound
+    d.polygon(
+        [(18, 196), (26, 98), (54, 52), (80, 34), (108, 54), (136, 100), (142, 196)],
+        fill=chitin_mid,
+        outline=ink,
+    )
+
+    # Segmented carapace ribs
+    for ry in (76, 102, 128, 154):
+        d.arc((28, ry - 18, 132, ry + 26), 195, 345, fill=chitin_hi, width=5)
+        d.arc((28, ry - 16, 132, ry + 28), 195, 345, fill=ink, width=2)
+
+    # Bioluminescent venom/egg sacs
+    for sx, sy, rx, ry in ((42, 118, 12, 16), (118, 118, 12, 16), (80, 68, 14, 18)):
+        d.ellipse(
+            (sx - rx, sy - ry, sx + rx, sy + ry),
+            fill=(*bio_glow, 220),
+            outline=ink,
+            width=2,
+        )
+        d.ellipse(
+            (sx - rx // 2, sy - ry // 2, sx + rx // 3, sy + ry // 3),
+            fill=(248, 255, 210, 235),
+        )
+
+    # Organic fang-framed hive maw (gateway)
+    d.pieslice(
+        (48, 136, 112, 202), 180, 360, fill=(22, 14, 26, 255), outline=ink, width=2
+    )
+    d.rectangle((48, 168, 112, 196), fill=(22, 14, 26, 255), outline=ink, width=2)
+    d.ellipse((60, 154, 100, 194), fill=(*accent, 95))
+    # Bone fangs along maw rim
+    for fx in (54, 68, 82, 96):
+        d.polygon(
+            [(fx, 146), (fx + 5, 164), (fx + 10, 146)],
+            fill=(214, 202, 178, 255),
+            outline=ink,
+        )
+
+    # Team bioluminescent crest veins
+    d.line([(80, 38), (80, 52)], fill=(*accent, 255), width=4)
+    d.ellipse((74, 88, 86, 102), fill=(*accent, 255), outline=ink, width=2)
+
+    if not is_left:
+        im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    dst = OUT_DIR / f"base_swarm_{side}.png"
+    im.save(dst, "PNG", optimize=True)
+    print(f"Built {dst} ({w}x{h})")
+
+
+def build_mech_foundry(side: str) -> None:
+    w, h = 160, 220
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rng = random.Random(303 if side == "left" else 404)
+    is_left = side == "left"
+    accent = (76, 168, 255) if is_left else (238, 82, 76)
+    brass = (204, 164, 84)
+    brass_hi = (248, 224, 142)
+    ink = (20, 18, 24, 255)
+
+    # Contact shadow
+    d.ellipse((14, h - 42, w - 14, h - 8), fill=(10, 8, 14, 160))
+
+    # Twin industrial brass smokestacks
+    for sx in (36, 110):
+        d.rectangle((sx, 22, sx + 18, 92), fill=(62, 66, 76, 255), outline=ink, width=2)
+        d.rectangle((sx - 3, 18, sx + 21, 28), fill=(*brass, 255), outline=ink, width=2)
+        d.rectangle((sx, 48, sx + 18, 56), fill=(*brass, 255), outline=ink, width=1)
+
+    # Heavy riveted ironclad citadel hull
+    _draw_stone_rect(d, (20, 68, 140, 196), (56, 62, 74), rng)
+    # Angled armored roof cap
+    d.polygon(
+        [(16, 70), (34, 46), (126, 46), (144, 70)], fill=(74, 80, 92, 255), outline=ink
+    )
+    d.line([(36, 49), (124, 49)], fill=(*brass_hi, 200), width=2)
+
+    # Glowing reactor core window
+    d.ellipse((62, 78, 98, 114), fill=(20, 24, 32, 255), outline=(*brass, 255), width=3)
+    d.ellipse((68, 84, 92, 108), fill=(*accent, 235))
+    d.ellipse((74, 90, 86, 102), fill=(235, 250, 255, 255))
+
+    # Heavy brass trim & rivets
+    d.rectangle((20, 120, 140, 128), fill=(*brass, 255), outline=ink, width=1)
+    for rx in range(28, 136, 16):
+        d.ellipse((rx - 2, 122, rx + 2, 126), fill=ink)
+
+    # Armored steel blast gate
+    d.rectangle(
+        (48, 136, 112, 196), fill=(28, 30, 38, 255), outline=(*brass_hi, 255), width=3
+    )
+    d.line([(80, 138), (80, 194)], fill=(*brass, 255), width=3)
+    for gy in (152, 168, 184):
+        d.line([(50, gy), (110, gy)], fill=(76, 82, 94, 255), width=2)
+    # Faction neon/arc strip lights beside gate
+    for lx in (30, 122):
+        d.rectangle((lx, 138, lx + 8, 182), fill=(*accent, 235), outline=ink, width=2)
+
+    if not is_left:
+        im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    dst = OUT_DIR / f"base_mech_{side}.png"
+    im.save(dst, "PNG", optimize=True)
+    print(f"Built {dst} ({w}x{h})")
+
+
 def main() -> int:
     build_arena_bg()
     build_fortress("left")
     build_fortress("right")
+    build_swarm_hive("left")
+    build_swarm_hive("right")
+    build_mech_foundry("left")
+    build_mech_foundry("right")
     build_tower("left")
     build_tower("right")
     return 0

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { UnitSide, UnitState, UnitType } from '@triad-front/shared';
+import type { RaceId, UnitSide, UnitState, UnitType } from '@triad-front/shared';
 
 export interface SpriteTextureMap {
   [key: string]: string | undefined;
@@ -17,13 +17,38 @@ export const UNIT_SPRITE_TYPES: readonly UnitType[] = [
   'boss',
 ] as const;
 
-export function unitTextureKey(unitType: UnitType): string {
-  return `unit_${unitType}`;
+export const RACE_VARIANT_SPRITE_IDS: readonly string[] = [
+  'swarm_melee',
+  'swarm_ranged',
+  'swarm_tank',
+  'swarm_siege',
+  'mech_melee',
+  'mech_ranged',
+  'mech_tank',
+  'mech_siege',
+] as const;
+
+export const ALL_UNIT_SPRITE_IDS: readonly string[] = [
+  ...UNIT_SPRITE_TYPES,
+  ...RACE_VARIANT_SPRITE_IDS,
+];
+
+const CORE_RACIAL_TYPES = new Set<UnitType>(['melee', 'ranged', 'tank', 'siege']);
+
+export function resolveUnitSpriteId(unitType: UnitType, race?: RaceId): string {
+  if ((race === 'swarm' || race === 'mech') && CORE_RACIAL_TYPES.has(unitType)) {
+    return `${race}_${unitType}`;
+  }
+  return unitType;
 }
 
-export function unitAnimKey(unitType: UnitType, side: UnitSide, action: 'walk' | 'attack'): string {
-  const resolvedSide: UnitSide = unitType === 'boss' ? side : side === 'neutral' ? 'left' : side;
-  return `${unitType}_${resolvedSide}_${action}`;
+export function unitTextureKey(spriteId: string): string {
+  return `unit_${spriteId}`;
+}
+
+export function unitAnimKey(spriteId: string, side: UnitSide, action: 'walk' | 'attack'): string {
+  const resolvedSide: UnitSide = spriteId === 'boss' ? side : side === 'neutral' ? 'left' : side;
+  return `${spriteId}_${resolvedSide}_${action}`;
 }
 
 /**
@@ -43,6 +68,7 @@ export class EntityVisual {
   private readonly hpBarWidth: number;
   private side: UnitSide;
   private readonly unitType: UnitType;
+  private readonly spriteId: string;
   private readonly pixelRadius: number;
   private readonly awakened: boolean;
   private readonly isBoss: boolean;
@@ -55,10 +81,12 @@ export class EntityVisual {
     px: number,
     py: number,
     pixelRadius: number,
-    textureMap: SpriteTextureMap = {}
+    textureMap: SpriteTextureMap = {},
+    race?: RaceId
   ) {
     this.side = unit.side;
     this.unitType = unit.type;
+    this.spriteId = resolveUnitSpriteId(unit.type, race);
     this.pixelRadius = pixelRadius;
     this.awakened = unit.awakened;
     this.isBoss = unit.isBoss;
@@ -70,8 +98,13 @@ export class EntityVisual {
     this.container.add(this.auraGraphics);
     this.drawAura();
 
-    const textureKey =
-      textureMap[`${unit.side}_${unit.type}`] ?? textureMap[unit.type] ?? unitTextureKey(unit.type);
+    const preferredKey =
+      textureMap[`${unit.side}_${this.spriteId}`] ??
+      textureMap[this.spriteId] ??
+      unitTextureKey(this.spriteId);
+    const textureKey = scene.textures.exists(preferredKey)
+      ? preferredKey
+      : unitTextureKey(unit.type);
 
     if (textureKey && scene.textures.exists(textureKey)) {
       const sprite = scene.add.sprite(0, -pixelRadius * 0.16, textureKey, 0);
@@ -176,7 +209,7 @@ export class EntityVisual {
 
   private playWalk(): void {
     if (!this.sprite) return;
-    const key = unitAnimKey(this.unitType, this.side, 'walk');
+    const key = unitAnimKey(this.spriteId, this.side, 'walk');
     const anim = this.sprite.anims.animationManager.get(key);
     if (anim && anim.frames.length > 0) {
       this.sprite.play(key, true);
@@ -185,7 +218,7 @@ export class EntityVisual {
 
   public playAttack(): void {
     if (!this.sprite || !this.sprite.active || this.isAttacking) return;
-    const key = unitAnimKey(this.unitType, this.side, 'attack');
+    const key = unitAnimKey(this.spriteId, this.side, 'attack');
     const anim = this.sprite.anims.animationManager.get(key);
     if (anim && anim.frames.length > 0) {
       this.isAttacking = true;
