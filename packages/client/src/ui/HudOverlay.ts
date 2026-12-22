@@ -1134,7 +1134,7 @@ export class HudOverlay {
         const rows: EndlessLeaderboardEntry[] = await fetchEndlessLeaderboard(25);
         if (rows.length === 0) {
           this.leaderboardBody.innerHTML =
-            '<div class="lb-empty">No Endless scores recorded yet. Finish an Endless run while the server is running!</div>';
+            '<div class="lb-empty">No Endless scores recorded yet. Finish an Endless run to record your score!</div>';
           return;
         }
         this.leaderboardBody.innerHTML = `
