@@ -1,7 +1,7 @@
 /* Fire Emblem Tactical Ledger — Design Tokens */
 :root {
-  --font-display: 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Cinzel', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   /* Surfaces (warm obsidian ink + parchment leather + burnished brass) */
   --bg: #141218;
@@ -21,7 +21,7 @@
   /* Ink & Text */
   --text: #ede5d2;
   --text-strong: #faf4e6;
-  --muted: #a69c8a;
+  --muted: #b5ab99;
 
   /* Fire Emblem Faction & Semantic Accents */
   --left: #5a90f5;
@@ -55,6 +55,19 @@
 
   --fog-deep: rgba(34, 38, 46, 0.94);
   --gold-rush-deep: rgba(58, 42, 14, 0.94);
+
+  /* Replay, Spectator & Cosmetic Utility Tokens */
+  --surface-swatch-border: rgba(255, 255, 255, 0.35);
+  --surface-row-divider: rgba(255, 255, 255, 0.08);
+  --surface-badge-neutral: rgba(255, 255, 255, 0.06);
+  --spec-tint: rgba(56, 189, 248, 0.2);
+  --spec-accent: #38bdf8;
+  --verified-tint: rgba(77, 179, 122, 0.2);
+  --verified-text: #74d9a0;
+  --verified-border: rgba(116, 217, 160, 0.48);
+  --mismatch-tint: rgba(222, 86, 86, 0.2);
+  --mismatch-text: #f09595;
+  --mismatch-border: rgba(240, 149, 149, 0.48);
 
   /* Focus & Shadows */
   --focus-ring: #f7df8f;

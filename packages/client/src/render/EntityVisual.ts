@@ -74,14 +74,14 @@ export class EntityVisual {
       textureMap[`${unit.side}_${unit.type}`] ?? textureMap[unit.type] ?? unitTextureKey(unit.type);
 
     if (textureKey && scene.textures.exists(textureKey)) {
-      const sprite = scene.add.sprite(0, -pixelRadius * 0.12, textureKey, 0);
+      const sprite = scene.add.sprite(0, -pixelRadius * 0.16, textureKey, 0);
       const displaySize = unit.isBoss
-        ? Math.max(68, pixelRadius * 3.1)
+        ? Math.max(84, pixelRadius * 3.5)
         : unit.type === 'broodling'
-          ? Math.max(30, pixelRadius * 3.0)
-          : Math.max(40, pixelRadius * 2.95);
+          ? Math.max(36, pixelRadius * 3.2)
+          : Math.max(52, pixelRadius * 3.35);
       sprite.setDisplaySize(displaySize, displaySize);
-      sprite.setOrigin(0.5, 0.56);
+      sprite.setOrigin(0.5, 0.58);
       sprite.setFlipX(unit.side === 'right');
       sprite.on(Phaser.Animations.Events.ANIMATION_COMPLETE, (anim: Phaser.Animations.Animation) => {
         if (anim.key.endsWith('_attack') && sprite.active) {

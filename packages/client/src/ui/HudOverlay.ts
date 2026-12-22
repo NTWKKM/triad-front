@@ -56,22 +56,22 @@ const RACE_CARDS: Array<{ id: RaceId; name: string; passive: string; special: st
   {
     id: 'swarm',
     name: 'Swarm',
-    passive: 'Spawn Speed +20% · Unit HP -15%',
+    passive: 'Spawn Speed +13.5%, Unit HP -15%',
     special: 'T3: Broodmother (Splits into 6 Broodlings)',
   },
   {
     id: 'mech',
     name: 'Mech',
-    passive: '+15 Armor (Units, Towers, Base) · Spawn -10%',
+    passive: '+15 Armor (Units, Towers, Base), Spawn -8.5%',
     special: 'T3: Titan (Explosive AoE Splash)',
   },
 ];
 
 const EVENT_META: Record<BattlefieldEventType, { label: string; desc: string }> = {
-  meteor_shower: { label: 'METEOR SHOWER', desc: 'Random AoE meteor strikes across the lane' },
-  thick_fog: { label: 'THICK FOG', desc: 'Ranged & Tower attack range -40%' },
-  gold_rush: { label: 'GOLD RUSH', desc: '1.5× Gold Income & 2× Kill Bounty' },
-  mana_storm: { label: 'MANA STORM', desc: '+35% All Damage & 2× Ultimate Charge' },
+  meteor_shower: { label: 'Meteor Shower', desc: 'Random AoE meteor strikes across the lane' },
+  thick_fog: { label: 'Thick Fog', desc: 'Ranged and Tower attack range -40%' },
+  gold_rush: { label: 'Gold Rush', desc: '1.5× Gold Income and 2× Kill Bounty' },
+  mana_storm: { label: 'Mana Storm', desc: '+35% All Damage and 2× Ultimate Charge' },
 };
 
 const SHORT_LABEL: Record<BuildingType, string> = {
@@ -216,7 +216,7 @@ export class HudOverlay {
       <div class="hud-top">
         <div class="hud-card base-panel left">
           <div class="base-header">
-            <span id="left-header-label" class="side-left">YOU · HUMAN · T1</span>
+            <span id="left-header-label" class="side-left">You, Human (T1)</span>
             <span id="left-hp-text">3000 / 3000</span>
           </div>
           <div class="hp-bar-track">
@@ -224,21 +224,21 @@ export class HudOverlay {
           </div>
           <div id="left-meta" class="base-meta">
             <span>Units: 0 / 60</span>
-            <span>Armor: 20 · Kills: 0</span>
+            <span>Armor: 20, Kills: 0</span>
           </div>
         </div>
 
         <div class="hud-card center-panel">
-          <div class="game-title">TRIAD FRONT</div>
+          <div class="game-title">Triad Front</div>
           <div class="timer-row">
             <span id="match-timer">00:00</span>
           </div>
-          <div id="center-status" class="center-status">CENTER: NEUTRAL</div>
+          <div id="center-status" class="center-status">Center: Neutral</div>
         </div>
 
         <div class="hud-card base-panel right">
           <div class="base-header">
-            <span id="right-header-label" class="side-right">AI · SWARM · T1</span>
+            <span id="right-header-label" class="side-right">AI, Swarm (T1)</span>
             <span id="right-hp-text">3000 / 3000</span>
           </div>
           <div class="hp-bar-track">
@@ -246,13 +246,13 @@ export class HudOverlay {
           </div>
           <div id="right-meta" class="base-meta">
             <span>Units: 0 / 60</span>
-            <span>Armor: 20 · Kills: 0</span>
+            <span>Armor: 20, Kills: 0</span>
           </div>
         </div>
       </div>
 
-      <div id="event-banner" class="event-banner hidden">
-        <span id="event-banner-title" class="event-banner-title">METEOR SHOWER</span>
+      <div id="event-banner" class="event-banner hidden" role="status" aria-live="polite">
+        <span id="event-banner-title" class="event-banner-title">Meteor Shower</span>
         <span id="event-banner-sub" class="event-banner-sub">Starts in 15s</span>
       </div>
 
@@ -265,14 +265,14 @@ export class HudOverlay {
             </div>
             <button id="btn-upgrade-tech" class="btn btn-tech" type="button">
               <span id="tech-title">Tech 2</span>
-              <span id="tech-sub" class="btn-cost">400g · 30s</span>
+              <span id="tech-sub" class="btn-cost">400g, 30s</span>
               <div class="tech-progress-track">
                 <div id="tech-progress-fill" class="tech-progress-fill" style="width: 0%"></div>
               </div>
             </button>
             <button id="btn-ultimate" class="btn btn-ult" type="button" disabled>
               <span id="ult-title">Aegis Bulwark</span>
-              <span id="ult-sub" class="btn-cost">T3 · 0%</span>
+              <span id="ult-sub" class="btn-cost">T3 (0%)</span>
               <div class="tech-progress-track">
                 <div id="ult-progress-fill" class="ult-progress-fill" style="width: 0%"></div>
               </div>
@@ -283,37 +283,37 @@ export class HudOverlay {
             <button id="btn-build-melee" class="btn btn-build" type="button">
               <span>Melee</span>
               <span class="btn-cost">${b.melee.cost}g</span>
-              <span class="btn-sub">T1 · 12s</span>
+              <span class="btn-sub">T1, 12s</span>
             </button>
             <button id="btn-build-ranged" class="btn btn-build" type="button">
               <span>Ranged</span>
               <span class="btn-cost">${b.ranged.cost}g</span>
-              <span class="btn-sub">T1 · 14s</span>
+              <span class="btn-sub">T1, 16s</span>
             </button>
             <button id="btn-build-tank" class="btn btn-build" type="button">
               <span>Tank</span>
               <span class="btn-cost">${b.tank.cost}g</span>
-              <span class="btn-sub">T2 · 20s</span>
+              <span class="btn-sub">T2, 22s</span>
             </button>
             <button id="btn-build-siege" class="btn btn-build" type="button">
               <span>Siege</span>
               <span class="btn-cost">${b.siege.cost}g</span>
-              <span class="btn-sub">T2 · 25s</span>
+              <span class="btn-sub">T2, 26s</span>
             </button>
             <button id="btn-build-tower" class="btn btn-build" type="button">
               <span>Tower</span>
               <span class="btn-cost">${b.tower.cost}g</span>
-              <span class="btn-sub">T2 · Def</span>
+              <span class="btn-sub">T2 Defense</span>
             </button>
             <button id="btn-build-special" class="btn btn-build btn-special" type="button">
               <span id="special-title-label">Paladin</span>
               <span class="btn-cost">${b.special.cost}g</span>
-              <span id="special-sub-label" class="btn-sub">T3 · Aura</span>
+              <span id="special-sub-label" class="btn-sub">T3 Aura</span>
             </button>
             <button id="btn-build-mine" class="btn btn-build" type="button">
               <span>Mine</span>
               <span id="mine-cost-label" class="btn-cost">${mineCost}g</span>
-              <span class="btn-sub">T1 · Econ</span>
+              <span class="btn-sub">T1 Economy</span>
             </button>
           </div>
         </div>
@@ -323,10 +323,10 @@ export class HudOverlay {
             <span id="slot-action-title" class="slot-action-title">Barracks Lv1</span>
             <button id="btn-slot-upgrade" class="btn btn-xs btn-upgrade" type="button">Upgrade Lv2</button>
             <button id="btn-slot-sell" class="btn btn-xs btn-sell" type="button">Sell</button>
-            <button id="btn-slot-close" class="btn btn-xs" type="button">×</button>
+            <button id="btn-slot-close" class="btn btn-xs" type="button" aria-label="Close slot actions">×</button>
           </div>
           <div class="slots-header">
-            <span>BUILD SLOTS (Click slot to Upgrade / Sell)</span>
+            <span>Build slots (click to upgrade or sell)</span>
             <span id="slots-count">0 / 8</span>
           </div>
           <div id="slots-grid" class="slots-grid"></div>
@@ -334,17 +334,17 @@ export class HudOverlay {
 
         <div id="special-bar" class="hud-card special-bar hidden">
           <div id="replay-controls" class="replay-controls hidden">
-            <span class="mode-pill replay-pill">REPLAY</span>
+            <span class="mode-pill replay-pill">Replay</span>
             <button id="btn-replay-play" class="btn btn-sm" type="button">Pause</button>
             <button id="btn-replay-speed" class="btn btn-sm" type="button">1×</button>
-            <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="100" value="0" />
+            <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="100" value="0" aria-label="Replay timeline" />
             <span id="replay-time-label" class="replay-time-label">00:00 / 00:00</span>
-            <span id="replay-badge" class="replay-badge">SEED</span>
+            <span id="replay-badge" class="replay-badge">Seed</span>
             <button id="btn-replay-export" class="btn btn-sm" type="button">Export JSON</button>
             <button id="btn-replay-exit" class="btn btn-sm" type="button">Exit</button>
           </div>
           <div id="spectator-controls" class="spectator-controls hidden">
-            <span class="mode-pill spec-pill">LIVE SPECTATOR</span>
+            <span class="mode-pill spec-pill">Live spectator</span>
             <span id="spectator-info" class="spectator-info">Watching live match…</span>
             <button id="btn-spectate-exit" class="btn btn-sm" type="button">Leave</button>
           </div>
@@ -397,10 +397,10 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="race-overlay" class="banner-overlay">
+      <div id="race-overlay" class="banner-overlay" role="dialog" aria-modal="true" aria-label="Match setup">
         <div class="race-modal">
           <div class="race-modal-header">
-            <div class="race-modal-title">TRIAD FRONT — MATCH SETUP</div>
+            <div class="race-modal-title">Triad Front: Match Setup</div>
             <div class="header-actions-group">
               <button id="btn-open-replays" class="btn btn-sm" type="button">Replays</button>
               <button id="btn-open-spectate" class="btn btn-sm" type="button">Spectate</button>
@@ -409,49 +409,49 @@ export class HudOverlay {
           </div>
           <div class="mode-selector mode-selector-3">
             <button type="button" class="mode-btn selected" data-mode="skirmish">
-              <span class="mode-name">SKIRMISH (vs AI)</span>
-              <span class="mode-desc">Rule-compliant Practice Bot</span>
+              <span class="mode-name">Skirmish (vs AI)</span>
+              <span class="mode-desc">Rule-compliant practice bot</span>
             </button>
             <button type="button" class="mode-btn" data-mode="endless">
-              <span class="mode-name">ENDLESS SURVIVAL</span>
-              <span class="mode-desc">Infinite scaling waves & score</span>
+              <span class="mode-name">Endless Survival</span>
+              <span class="mode-desc">Infinite scaling waves and score</span>
             </button>
             <button type="button" class="mode-btn" data-mode="pvp">
-              <span class="mode-name">PVP (ONLINE)</span>
-              <span class="mode-desc">2P Colyseus room · Elo ranked</span>
+              <span class="mode-name">PvP Online</span>
+              <span class="mode-desc">2P Colyseus room, Elo ranked</span>
             </button>
           </div>
           <div class="identity-row">
             <label class="identity-field">
-              <span class="identity-label">COMMANDER NAME</span>
+              <span class="identity-label">Commander name</span>
               <input id="input-nickname" class="text-input" type="text" maxlength="24" placeholder="Commander" />
             </label>
             <label id="room-code-group" class="identity-field hidden">
-              <span class="identity-label">ROOM CODE (OPTIONAL · BLANK = QUICK MATCH)</span>
+              <span class="identity-label">Room code (optional, blank for quick match)</span>
               <input id="input-room-code" class="text-input" type="text" maxlength="12" placeholder="e.g. DUEL1" />
             </label>
           </div>
           <div class="race-columns">
             <div class="race-col">
-              <div class="race-col-title side-left">YOUR RACE</div>
+              <div class="race-col-title side-left">Your faction</div>
               <div class="race-list">${raceButtonsHtml('left')}</div>
             </div>
             <div class="race-col">
-              <div id="right-col-title" class="race-col-title side-right">OPPONENT RACE (RIGHT)</div>
+              <div id="right-col-title" class="race-col-title side-right">Opponent faction (right)</div>
               <div id="right-race-list" class="race-list">${raceButtonsHtml('right')}</div>
               <div id="pvp-right-hint" class="pvp-hint-card hidden">
-                <div class="pvp-hint-title">AUTHORITATIVE PVP SERVER</div>
-                <p>Leave <strong>Room Code</strong> blank for automatic Quick Match, or enter a shared code to battle a friend.</p>
+                <div class="pvp-hint-title">Authoritative PvP server</div>
+                <p>Leave <strong>Room code</strong> blank for automatic quick match, or enter a shared code to battle a friend.</p>
                 <p>Simulation runs at 20Hz on the Colyseus server. Wins, Elo ratings, and deterministic replays persist in SQLite.</p>
                 <label class="identity-field server-url-field">
-                  <span class="identity-label">PVP SERVER URL</span>
+                  <span class="identity-label">PvP server URL</span>
                   <input id="input-server-url" class="text-input" type="url" placeholder="https://your-server.onrender.com" />
                 </label>
               </div>
             </div>
           </div>
           <div class="cosmetic-picker">
-            <span class="identity-label">CASTLE &amp; BANNER COSMETIC</span>
+            <span class="identity-label">Castle and banner cosmetic</span>
             <div class="cosmetic-list">
               ${COSMETIC_THEME_LIST.map(
                 (theme) => `
@@ -467,9 +467,9 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="pvp-wait-overlay" class="banner-overlay hidden">
+      <div id="pvp-wait-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Matchmaking">
         <div class="banner-card pvp-wait-card">
-          <div id="pvp-wait-title" class="banner-title">MATCHMAKING</div>
+          <div id="pvp-wait-title" class="banner-title">Matchmaking</div>
           <div id="pvp-wait-sub" class="banner-sub">Connecting to PvP server…</div>
           <div class="banner-actions">
             <button id="btn-pvp-cancel" class="btn btn-secondary" type="button">Cancel</button>
@@ -477,10 +477,10 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="leaderboard-overlay" class="banner-overlay hidden">
+      <div id="leaderboard-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Leaderboard">
         <div class="leaderboard-modal">
           <div class="leaderboard-header">
-            <div class="race-modal-title">LEADERBOARD</div>
+            <div class="race-modal-title">Leaderboard</div>
             <div class="leaderboard-tabs">
               <button id="tab-lb-pvp" type="button" class="btn btn-sm active">PvP Elo</button>
               <button id="tab-lb-endless" type="button" class="btn btn-sm">Endless</button>
@@ -492,10 +492,10 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="replays-overlay" class="banner-overlay hidden">
+      <div id="replays-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Deterministic replays">
         <div class="leaderboard-modal">
           <div class="leaderboard-header">
-            <div class="race-modal-title">DETERMINISTIC REPLAYS</div>
+            <div class="race-modal-title">Deterministic Replays</div>
             <div class="leaderboard-tabs">
               <button id="tab-rep-local" type="button" class="btn btn-sm active">Local</button>
               <button id="tab-rep-server" type="button" class="btn btn-sm">Server PvP</button>
@@ -508,10 +508,10 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="spectate-overlay" class="banner-overlay hidden">
+      <div id="spectate-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Live PvP matches">
         <div class="leaderboard-modal">
           <div class="leaderboard-header">
-            <div class="race-modal-title">LIVE PVP MATCHES — SPECTATE</div>
+            <div class="race-modal-title">Live PvP Matches: Spectate</div>
             <div class="leaderboard-tabs">
               <button id="btn-spec-refresh" type="button" class="btn btn-sm">Refresh</button>
               <button id="btn-spec-close" type="button" class="btn btn-sm">Close</button>
@@ -521,17 +521,17 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div id="power-card-overlay" class="banner-overlay hidden">
+      <div id="power-card-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Power card draft">
         <div class="power-card-modal">
-          <div class="power-card-title">POWER CARD DRAFT</div>
+          <div class="power-card-title">Power Card Draft</div>
           <div id="power-card-sub" class="power-card-sub">Choose 1 upgrade</div>
           <div id="power-card-grid" class="power-card-grid"></div>
         </div>
       </div>
 
-      <div id="banner-overlay" class="banner-overlay hidden">
+      <div id="banner-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-live="polite" aria-label="Match result">
         <div class="banner-card">
-          <div id="banner-title" class="banner-title">VICTORY</div>
+          <div id="banner-title" class="banner-title">Victory</div>
           <div id="banner-sub" class="banner-sub">Enemy base destroyed</div>
           <div class="banner-actions">
             <button id="btn-watch-replay" class="btn hidden" type="button">Watch Replay</button>
@@ -959,7 +959,7 @@ export class HudOverlay {
             <div class="replay-row">
               <div class="replay-row-info">
                 <div class="replay-row-title">${this.escapeHtml(r.leftName)} (${r.leftRace.toUpperCase()}) vs ${this.escapeHtml(r.rightName)} (${r.rightRace.toUpperCase()})</div>
-                <div class="replay-row-meta">${r.source.toUpperCase()} · ${formatTime(secs)} · Seed #${r.seed} · ${r.commands.length} cmds · ${winTag}</div>
+                <div class="replay-row-meta">${r.source.toUpperCase()}, ${formatTime(secs)}, Seed #${r.seed}, ${r.commands.length} cmds (${winTag})</div>
               </div>
               <div class="replay-row-actions">
                 <button type="button" class="btn btn-xs" data-watch-local="${this.escapeHtml(r.id)}">Watch</button>
@@ -1015,7 +1015,7 @@ export class HudOverlay {
             <div class="replay-row">
               <div class="replay-row-info">
                 <div class="replay-row-title">${this.escapeHtml(r.leftName)} (${r.leftRace.toUpperCase()}) vs ${this.escapeHtml(r.rightName)} (${r.rightRace.toUpperCase()})</div>
-                <div class="replay-row-meta">PVP · ${formatTime(secs)} · Seed #${r.seed} · ${r.commandCount} cmds · ${winTag}</div>
+                <div class="replay-row-meta">PvP, ${formatTime(secs)}, Seed #${r.seed}, ${r.commandCount} cmds (${winTag})</div>
               </div>
               <div class="replay-row-actions">
                 <button type="button" class="btn btn-xs" data-watch-server="${this.escapeHtml(r.id)}">Watch</button>
@@ -1065,17 +1065,17 @@ export class HudOverlay {
       this.spectateBody.innerHTML = rooms
         .map((room) => {
           const leftText = room.left
-            ? `${this.escapeHtml(room.left.nickname)} (${room.left.race.toUpperCase()} · ${room.left.elo})`
+            ? `${this.escapeHtml(room.left.nickname)} (${room.left.race}, ${room.left.elo} Elo)`
             : 'Waiting';
           const rightText = room.right
-            ? `${this.escapeHtml(room.right.nickname)} (${room.right.race.toUpperCase()} · ${room.right.elo})`
+            ? `${this.escapeHtml(room.right.nickname)} (${room.right.race}, ${room.right.elo} Elo)`
             : 'Waiting';
           const codeTag = room.roomCode ? `Room ${this.escapeHtml(room.roomCode)}` : 'Quick Match';
           return `
             <div class="replay-row">
               <div class="replay-row-info">
                 <div class="replay-row-title">${leftText} vs ${rightText}</div>
-                <div class="replay-row-meta">${codeTag} · Spectators: ${room.spectatorCount}</div>
+                <div class="replay-row-meta">${codeTag}, Spectators: ${room.spectatorCount}</div>
               </div>
               <div class="replay-row-actions">
                 <button type="button" class="btn btn-xs" data-spec-room="${this.escapeHtml(room.roomId)}">Watch Live</button>
@@ -1294,13 +1294,13 @@ export class HudOverlay {
       const totalSec = rp.log.totalTicks / DEFAULT_GAME_CONFIG.simulation.tickRate;
       this.replayTimeLabel.textContent = `${formatTime(state.elapsedSeconds)} / ${formatTime(totalSec)}`;
       if (this.scene.replayVerified === true) {
-        this.replayBadge.textContent = `VERIFIED ✓ · Seed #${rp.log.seed}`;
+        this.replayBadge.textContent = `Verified, Seed #${rp.log.seed}`;
         this.replayBadge.className = 'replay-badge verified';
       } else if (this.scene.replayVerified === false) {
-        this.replayBadge.textContent = `CHECKSUM MISMATCH`;
+        this.replayBadge.textContent = `Checksum mismatch`;
         this.replayBadge.className = 'replay-badge mismatch';
       } else {
-        this.replayBadge.textContent = `Seed #${rp.log.seed} · ${rp.log.commands.length} cmds`;
+        this.replayBadge.textContent = `Seed #${rp.log.seed} (${rp.log.commands.length} cmds)`;
         this.replayBadge.className = 'replay-badge';
       }
     }
@@ -1309,7 +1309,7 @@ export class HudOverlay {
       const viewers = this.scene.pvpMeta?.spectatorCount ?? 1;
       const leftGold = state.players.left.gold;
       const rightGold = state.players.right.gold;
-      this.spectatorInfoEl.textContent = `Viewers: ${viewers} · Left ${leftGold}g (T${state.players.left.techLevel}) vs Right ${rightGold}g (T${state.players.right.techLevel})`;
+      this.spectatorInfoEl.textContent = `Viewers: ${viewers} | Left ${leftGold}g (T${state.players.left.techLevel}) vs Right ${rightGold}g (T${state.players.right.techLevel})`;
     }
 
     const mySide = this.scene.localSide;
@@ -1320,24 +1320,24 @@ export class HudOverlay {
     const right = state.players.right;
     const cap = DEFAULT_GAME_CONFIG.simulation.unitCapPerSide;
 
-    const leftRaceName = DEFAULT_GAME_CONFIG.races[left.race].name.toUpperCase();
-    const rightRaceName = DEFAULT_GAME_CONFIG.races[right.race].name.toUpperCase();
+    const leftRaceName = DEFAULT_GAME_CONFIG.races[left.race].name;
+    const rightRaceName = DEFAULT_GAME_CONFIG.races[right.race].name;
 
     if ((isPvp || isSpectate) && this.scene.pvpMeta) {
       const leftMeta = this.scene.pvpMeta.players.left;
       const rightMeta = this.scene.pvpMeta.players.right;
-      const leftTag = !isSpectate && mySide === 'left' ? 'YOU' : leftMeta?.nickname ?? 'P1';
-      const rightTag = !isSpectate && mySide === 'right' ? 'YOU' : rightMeta?.nickname ?? 'P2';
+      const leftTag = !isSpectate && mySide === 'left' ? 'You' : leftMeta?.nickname ?? 'P1';
+      const rightTag = !isSpectate && mySide === 'right' ? 'You' : rightMeta?.nickname ?? 'P2';
       const leftElo = leftMeta ? ` (${leftMeta.elo})` : '';
       const rightElo = rightMeta ? ` (${rightMeta.elo})` : '';
-      this.leftHeaderLabel.textContent = `${leftTag}${leftElo} · ${leftRaceName} · T${left.techLevel}`;
-      this.rightHeaderLabel.textContent = `${rightTag}${rightElo} · ${rightRaceName} · T${right.techLevel}`;
+      this.leftHeaderLabel.textContent = `${leftTag}${leftElo}, ${leftRaceName} (T${left.techLevel})`;
+      this.rightHeaderLabel.textContent = `${rightTag}${rightElo}, ${rightRaceName} (T${right.techLevel})`;
     } else if (isReplay && this.scene.replayPlayer) {
       const log = this.scene.replayPlayer.log;
-      this.leftHeaderLabel.textContent = `${log.leftName} · ${leftRaceName} · T${left.techLevel}`;
-      this.rightHeaderLabel.textContent = `${log.rightName} · ${rightRaceName} · T${right.techLevel}`;
+      this.leftHeaderLabel.textContent = `${log.leftName}, ${leftRaceName} (T${left.techLevel})`;
+      this.rightHeaderLabel.textContent = `${log.rightName}, ${rightRaceName} (T${right.techLevel})`;
     } else {
-      this.leftHeaderLabel.textContent = `YOU · ${leftRaceName} · T${left.techLevel}`;
+      this.leftHeaderLabel.textContent = `You, ${leftRaceName} (T${left.techLevel})`;
     }
 
     const leftPct = Math.max(0, Math.min(100, (left.baseHp / left.baseMaxHp) * 100));
@@ -1345,13 +1345,13 @@ export class HudOverlay {
 
     this.leftHpText.textContent = `${left.baseHp} / ${left.baseMaxHp}`;
     this.leftHpFill.style.width = `${leftPct}%`;
-    const leftCardsLabel = left.powerCards.length > 0 ? ` · Cards: ${left.powerCards.length}` : '';
-    this.leftMeta.innerHTML = `<span>Units: ${getSideUnitCount(state, 'left')} / ${cap}</span><span>Armor: ${left.baseArmor} · Kills: ${left.kills}${leftCardsLabel}</span>`;
+    const leftCardsLabel = left.powerCards.length > 0 ? `, Cards: ${left.powerCards.length}` : '';
+    this.leftMeta.innerHTML = `<span>Units: ${getSideUnitCount(state, 'left')} / ${cap}</span><span>Armor: ${left.baseArmor}, Kills: ${left.kills}${leftCardsLabel}</span>`;
 
     if (state.mode === 'endless' && state.endless) {
       const e = state.endless;
-      const waveLabel = e.waveNumber > 0 ? `WAVE ${e.waveNumber}` : 'WAVE 1 INCOMING';
-      this.rightHeaderLabel.innerHTML = `${waveLabel} · ${rightRaceName} <span class="personality-badge ${e.personality}">${e.personality.toUpperCase()}</span>`;
+      const waveLabel = e.waveNumber > 0 ? `Wave ${e.waveNumber}` : 'Wave 1 incoming';
+      this.rightHeaderLabel.innerHTML = `${waveLabel}, ${rightRaceName} <span class="personality-badge ${e.personality}">${e.personality}</span>`;
       const wavePct = Math.max(
         0,
         Math.min(100, ((e.waveInterval - e.waveTimer) / Math.max(0.1, e.waveInterval)) * 100)
@@ -1359,16 +1359,16 @@ export class HudOverlay {
       this.rightHpText.textContent = `Next: ${Math.ceil(Math.max(0, e.waveTimer))}s`;
       this.rightHpFill.style.width = `${wavePct}%`;
       this.rightHpFill.classList.add('endless');
-      this.rightMeta.innerHTML = `<span>Score: ${e.score} · Cleared: ${e.wavesCleared}</span><span>Scale: ${e.hpMultiplier.toFixed(2)}× HP · ${e.atkMultiplier.toFixed(2)}× ATK</span>`;
+      this.rightMeta.innerHTML = `<span>Score: ${e.score}, Cleared: ${e.wavesCleared}</span><span>Scale: ${e.hpMultiplier.toFixed(2)}× HP, ${e.atkMultiplier.toFixed(2)}× ATK</span>`;
     } else {
       if (!isPvp) {
-        this.rightHeaderLabel.textContent = `AI · ${rightRaceName} · T${right.techLevel}`;
+        this.rightHeaderLabel.textContent = `AI, ${rightRaceName} (T${right.techLevel})`;
       }
       this.rightHpText.textContent = `${right.baseHp} / ${right.baseMaxHp}`;
       this.rightHpFill.style.width = `${rightPct}%`;
       this.rightHpFill.classList.remove('endless');
-      const rightCardsLabel = right.powerCards.length > 0 ? ` · Cards: ${right.powerCards.length}` : '';
-      this.rightMeta.innerHTML = `<span>Units: ${getSideUnitCount(state, 'right')} / ${cap}</span><span>Armor: ${right.baseArmor} · Kills: ${right.kills}${rightCardsLabel}</span>`;
+      const rightCardsLabel = right.powerCards.length > 0 ? `, Cards: ${right.powerCards.length}` : '';
+      this.rightMeta.innerHTML = `<span>Units: ${getSideUnitCount(state, 'right')} / ${cap}</span><span>Armor: ${right.baseArmor}, Kills: ${right.kills}${rightCardsLabel}</span>`;
     }
 
     this.timerText.textContent = formatTime(state.elapsedSeconds);
@@ -1376,20 +1376,20 @@ export class HudOverlay {
     const cp = state.centerPoint;
     this.centerStatus.className = 'center-status';
     if (cp.contested) {
-      this.centerStatus.textContent = 'CENTER: CONTESTED';
+      this.centerStatus.textContent = 'Center: Contested';
       this.centerStatus.classList.add('contested');
     } else if (cp.controlledBy === 'left') {
-      this.centerStatus.textContent = 'CENTER: LEFT (+20g/5s)';
+      this.centerStatus.textContent = 'Center: Left (+20g/5s)';
       this.centerStatus.classList.add('left');
     } else if (cp.controlledBy === 'right') {
-      this.centerStatus.textContent = 'CENTER: RIGHT (+20g/5s)';
+      this.centerStatus.textContent = 'Center: Right (+20g/5s)';
       this.centerStatus.classList.add('right');
     } else if (cp.capturingSide) {
       const pct = Math.floor((cp.captureProgress / DEFAULT_GAME_CONFIG.arena.centerCaptureSeconds) * 100);
-      this.centerStatus.textContent = `CAPTURING (${cp.capturingSide.toUpperCase()} ${pct}%)`;
+      this.centerStatus.textContent = `Capturing (${cp.capturingSide} ${pct}%)`;
       this.centerStatus.classList.add(cp.capturingSide);
     } else {
-      this.centerStatus.textContent = 'CENTER: NEUTRAL';
+      this.centerStatus.textContent = 'Center: Neutral';
     }
 
     const projected = calculateIncome(
@@ -1424,7 +1424,7 @@ export class HudOverlay {
       const nextTech = (me.techLevel + 1) as 2 | 3;
       const nextCfg = DEFAULT_GAME_CONFIG.base.techLevels[String(nextTech)]!;
       this.techTitle.textContent = `Upgrade T${nextTech}`;
-      this.techSub.textContent = `${nextCfg.upgradeCost}g · ${nextCfg.upgradeSeconds}s`;
+      this.techSub.textContent = `${nextCfg.upgradeCost}g, ${nextCfg.upgradeSeconds}s`;
       this.techProgressFill.style.width = '0%';
       this.btnTech.disabled = me.gold < nextCfg.upgradeCost || state.winner !== null;
     }
@@ -1433,10 +1433,10 @@ export class HudOverlay {
     this.specialTitleLabel.textContent = DEFAULT_GAME_CONFIG.units[specialUnitType].name;
     this.specialSubLabel.textContent =
       specialUnitType === 'paladin'
-        ? 'T3 · Heal'
+        ? 'T3 Heal'
         : specialUnitType === 'broodmother'
-          ? 'T3 · Split'
-          : 'T3 · Splash';
+          ? 'T3 Split'
+          : 'T3 Splash';
 
     const hasSlot = me.buildings.length < me.maxSlots;
     const mineCost = getBuildingCost(me, 'mine', DEFAULT_GAME_CONFIG);
@@ -1459,21 +1459,21 @@ export class HudOverlay {
     this.syncPowerCardModal(state);
 
     if (isPvp) {
-      this.btnSparring.textContent = `PVP · ${mySide.toUpperCase()}`;
+      this.btnSparring.textContent = `PvP (${mySide})`;
       this.btnSparring.classList.add('active');
       this.btnSparring.disabled = true;
       this.btnPause.textContent = 'Live';
       this.btnPause.disabled = true;
       this.btnRestart.textContent = 'Forfeit';
     } else if (state.mode === 'endless') {
-      this.btnSparring.textContent = 'ENDLESS';
+      this.btnSparring.textContent = 'Endless';
       this.btnSparring.classList.add('active');
       this.btnSparring.disabled = true;
       this.btnPause.textContent = this.scene.paused ? 'Resume' : 'Pause';
       this.btnPause.disabled = false;
       this.btnRestart.textContent = 'Restart';
     } else {
-      this.btnSparring.textContent = `AI: ${sparringEnabled ? 'ON' : 'OFF'}`;
+      this.btnSparring.textContent = `AI: ${sparringEnabled ? 'On' : 'Off'}`;
       this.btnSparring.classList.toggle('active', sparringEnabled);
       this.btnSparring.disabled = false;
       this.btnPause.textContent = this.scene.paused ? 'Resume' : 'Pause';
@@ -1489,11 +1489,11 @@ export class HudOverlay {
     if (showPvpWait) {
       this.pvpWaitOverlay.classList.remove('hidden');
       this.pvpWaitTitle.textContent = this.scene.pvpError
-        ? 'CONNECTION ERROR'
+        ? 'Connection Error'
         : isSpectate
-          ? 'SPECTATOR'
-          : 'PVP MATCHMAKING';
-      this.pvpWaitTitle.style.color = this.scene.pvpError ? '#f43f5e' : '#38bdf8';
+          ? 'Spectator'
+          : 'PvP Matchmaking';
+      this.pvpWaitTitle.style.color = this.scene.pvpError ? 'var(--right)' : 'var(--spec-accent)';
       this.pvpWaitSub.textContent =
         this.scene.pvpError || this.scene.pvpStatusText || 'Waiting for opponent…';
     } else {
@@ -1509,21 +1509,21 @@ export class HudOverlay {
       this.bannerOverlay.classList.remove('hidden');
       if (state.mode === 'endless' && state.endless) {
         const e = state.endless;
-        this.bannerTitle.textContent = 'ENDLESS OVER';
-        this.bannerTitle.style.color = '#c084fc';
-        this.bannerSub.textContent = `Reached Wave ${e.waveNumber} · Cleared ${e.wavesCleared} · Time ${formatTime(state.elapsedSeconds)} · Kills ${me.kills} · Score ${e.score}`;
+        this.bannerTitle.textContent = 'Endless Over';
+        this.bannerTitle.style.color = 'var(--arcane-soft)';
+        this.bannerSub.textContent = `Wave ${e.waveNumber}, Cleared ${e.wavesCleared}, Time ${formatTime(state.elapsedSeconds)}, Kills ${me.kills}, Score ${e.score}`;
       } else {
         const won = state.winner === mySide;
-        this.bannerTitle.textContent = won ? 'VICTORY' : 'DEFEAT';
-        this.bannerTitle.style.color = won ? '#38bdf8' : '#f43f5e';
+        this.bannerTitle.textContent = won ? 'Victory' : 'Defeat';
+        this.bannerTitle.style.color = won ? 'var(--left)' : 'var(--right)';
         let eloLine = '';
         if (isPvp && this.scene.pvpMeta?.eloResult) {
           const er = this.scene.pvpMeta.eloResult;
           const newElo = mySide === 'left' ? er.leftElo : er.rightElo;
           const sign = won ? `+${er.delta}` : `-${er.delta}`;
-          eloLine = ` · Elo ${newElo} (${sign})`;
+          eloLine = `, Elo ${newElo} (${sign})`;
         }
-        this.bannerSub.textContent = `Match time ${formatTime(state.elapsedSeconds)} · Kills: ${me.kills}${eloLine}`;
+        this.bannerSub.textContent = `Match time ${formatTime(state.elapsedSeconds)}, Kills: ${me.kills}${eloLine}`;
       }
     } else {
       this.bannerOverlay.classList.add('hidden');
@@ -1602,7 +1602,7 @@ export class HudOverlay {
     } else {
       this.btnSlotUpgrade.classList.remove('hidden');
       this.btnSlotUpgrade.textContent =
-        me.techLevel < 2 ? `Lv2 (Need T2 · ${bCfg.cost}g)` : `Upgrade Lv2 (${bCfg.cost}g)`;
+        me.techLevel < 2 ? `Lv2 (Need T2, ${bCfg.cost}g)` : `Upgrade Lv2 (${bCfg.cost}g)`;
       this.btnSlotUpgrade.disabled =
         me.techLevel < 2 || me.gold < bCfg.cost || state.winner !== null;
     }
@@ -1624,9 +1624,9 @@ export class HudOverlay {
     this.btnUltimate.disabled = !ready;
 
     if (ready) {
-      this.ultSub.textContent = 'CAST READY!';
+      this.ultSub.textContent = 'Cast ready';
     } else if (me.techLevel < ultCfg.requiredTechLevel) {
-      this.ultSub.textContent = `Need T3 · ${pct}%`;
+      this.ultSub.textContent = `Need T3 (${pct}%)`;
     } else {
       this.ultSub.textContent = `Charge ${pct}%`;
     }
@@ -1641,10 +1641,10 @@ export class HudOverlay {
     const meta = EVENT_META[ev.eventType];
     this.eventBanner.className = `event-banner ${ev.phase} ${ev.eventType}`;
     if (ev.phase === 'warning') {
-      this.eventBannerTitle.textContent = `⚠ ${meta.label} IN ${Math.ceil(ev.remainingSeconds)}s`;
+      this.eventBannerTitle.textContent = `Incoming: ${meta.label} in ${Math.ceil(ev.remainingSeconds)}s`;
       this.eventBannerSub.textContent = meta.desc;
     } else {
-      this.eventBannerTitle.textContent = `★ ${meta.label} ACTIVE · ${Math.ceil(ev.remainingSeconds)}s`;
+      this.eventBannerTitle.textContent = `${meta.label} active (${Math.ceil(ev.remainingSeconds)}s)`;
       this.eventBannerSub.textContent = meta.desc;
     }
   }
@@ -1664,9 +1664,9 @@ export class HudOverlay {
 
     this.powerCardOverlay.classList.remove('hidden');
     if (offer.remainingSeconds === null) {
-      this.powerCardSub.textContent = 'Simulation Paused — Choose 1 Power Card';
+      this.powerCardSub.textContent = 'Simulation paused. Choose 1 power card.';
     } else {
-      this.powerCardSub.textContent = `Choose 1 Power Card · Auto-pick in ${Math.ceil(Math.max(0, offer.remainingSeconds))}s`;
+      this.powerCardSub.textContent = `Choose 1 power card (auto-pick in ${Math.ceil(Math.max(0, offer.remainingSeconds))}s)`;
     }
 
     const offerKey = `${mySide}|${offer.offerIndex}|${offer.choices.join(',')}`;

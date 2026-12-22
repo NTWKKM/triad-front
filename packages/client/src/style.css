@@ -1,5 +1,5 @@
-/* Hallmark · v2.0.0 · theme: custom (Fire Emblem Tactical Ledger) · genre: playful · scope: app · signature: burnished brass heraldic HUD framing live animated Fire Emblem pixel-art armies */
-/* critique: replaced generic dark-slate glassmorphism, purple-blue gradients, width transitions, and literal colors with token-driven obsidian/parchment/brass ledger surfaces and crisp focus states */
+/* Hallmark · v2.0.0 · theme: custom (Tactical Heraldic Ledger) · genre: playful · scope: app · signature: burnished brass heraldic HUD framing HD-2D painted tactical armies */
+/* critique: eliminated literal colors, broken token references, tracked uppercase labels, off-scale spacing, double-framed shadows, and middle-dot meta chains */
 @import './tokens.css';
 
 * {
@@ -35,7 +35,9 @@ body {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+input[type='range']:focus-visible,
+a:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -542,7 +544,7 @@ input:focus-visible {
 
 .banner-card {
   background: var(--surface-panel);
-  border: 1px solid var(--border-brass);
+  border: 1px solid var(--border-brass-strong);
   border-radius: 8px;
   padding: 28px 40px;
   text-align: center;
@@ -550,7 +552,6 @@ input:focus-visible {
   flex-direction: column;
   gap: 12px;
   min-width: 300px;
-  box-shadow: var(--shadow-modal);
 }
 
 .banner-title {
@@ -591,14 +592,13 @@ input:focus-visible {
 
 .race-modal {
   background: var(--surface-panel);
-  border: 1px solid var(--border-brass);
+  border: 1px solid var(--border-brass-strong);
   border-radius: 8px;
   padding: 24px 28px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   width: min(760px, 92vw);
-  box-shadow: var(--shadow-modal);
 }
 
 .race-modal-title {
@@ -846,14 +846,13 @@ input:focus-visible {
   pointer-events: auto;
   width: min(760px, 92vw);
   background: var(--surface-panel);
-  border: 1.5px solid var(--border-brass);
+  border: 1.5px solid var(--border-brass-strong);
   border-radius: 8px;
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   text-align: center;
-  box-shadow: var(--shadow-modal);
 }
 
 .power-card-title {
@@ -1009,7 +1008,7 @@ input:focus-visible {
 
 .leaderboard-modal {
   background: var(--surface-panel);
-  border: 1px solid var(--border-brass);
+  border: 1px solid var(--border-brass-strong);
   border-radius: 8px;
   padding: 20px 24px;
   width: min(680px, 92vw);
@@ -1017,7 +1016,6 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: var(--shadow-modal);
 }
 
 .leaderboard-header {
@@ -1090,7 +1088,7 @@ input:focus-visible {
 /* ===== Replay, Spectator & Cosmetics ===== */
 .header-actions-group {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -1101,26 +1099,26 @@ input:focus-visible {
 .cosmetic-picker {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .cosmetic-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .cosmetic-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 5px;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 4px;
   border: 1px solid var(--border-brass);
-  background: var(--surface-card);
+  background: var(--surface-elevated);
   color: var(--text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1131,45 +1129,44 @@ input:focus-visible {
 }
 
 .cosmetic-swatch {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--surface-swatch-border);
 }
 
 .special-bar {
   flex: 1;
   display: flex;
   align-items: center;
-  padding: 8px 14px;
+  padding: 8px 16px;
 }
 
 .replay-controls,
 .spectator-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
 .mode-pill {
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 4px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .replay-pill {
-  background: rgba(212, 166, 72, 0.2);
-  color: var(--gold);
-  border: 1px solid var(--gold);
+  background: var(--gold-tint);
+  color: var(--gold-bright);
+  border: 1px solid var(--gold-border);
 }
 
 .spec-pill {
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border: 1px solid #38bdf8;
+  background: var(--spec-tint);
+  color: var(--spec-accent);
+  border: 1px solid var(--spec-accent);
 }
 
 .replay-scrubber {
@@ -1179,7 +1176,7 @@ input:focus-visible {
 }
 
 .replay-time-label {
-  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 700;
   min-width: 92px;
@@ -1187,24 +1184,24 @@ input:focus-visible {
 }
 
 .replay-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted);
+  background: var(--surface-badge-neutral);
+  color: var(--muted);
 }
 
 .replay-badge.verified {
-  background: rgba(34, 197, 94, 0.18);
-  color: #4ade80;
-  border: 1px solid rgba(74, 222, 128, 0.45);
+  background: var(--verified-tint);
+  color: var(--verified-text);
+  border: 1px solid var(--verified-border);
 }
 
 .replay-badge.mismatch {
-  background: rgba(244, 63, 94, 0.18);
-  color: #fb7185;
-  border: 1px solid rgba(251, 113, 133, 0.45);
+  background: var(--mismatch-tint);
+  color: var(--mismatch-text);
+  border: 1px solid var(--mismatch-border);
 }
 
 .spectator-info {
@@ -1218,9 +1215,9 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--surface-row-divider);
 }
 
 .replay-row:last-child {
@@ -1230,7 +1227,7 @@ input:focus-visible {
 .replay-row-info {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .replay-row-title {
@@ -1239,11 +1236,11 @@ input:focus-visible {
 }
 
 .replay-row-meta {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .replay-row-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }

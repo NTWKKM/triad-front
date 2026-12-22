@@ -418,8 +418,8 @@ export class BattleScene extends Phaser.Scene {
   public preload(): void {
     for (const unitType of UNIT_SPRITE_TYPES) {
       this.load.spritesheet(unitTextureKey(unitType), `assets/sprites/${unitType}.png`, {
-        frameWidth: 64,
-        frameHeight: 64,
+        frameWidth: 128,
+        frameHeight: 128,
       });
     }
   }
