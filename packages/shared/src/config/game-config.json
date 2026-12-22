@@ -1,0 +1,553 @@
+{
+  "meta": {
+    "title": "Triad Front",
+    "version": "0.3.0"
+  },
+  "simulation": {
+    "tickRate": 20,
+    "unitCapPerSide": 60
+  },
+  "arena": {
+    "laneLength": 60,
+    "laneHalfHeight": 5.5,
+    "leftBaseX": 3.5,
+    "rightBaseX": 56.5,
+    "baseRadius": 2.2,
+    "spawnOffsetX": 2.8,
+    "spawnJitterY": 3.2,
+    "centerX": 30,
+    "centerRadius": 5.5,
+    "centerCaptureSeconds": 5,
+    "centerCaptureDecayRate": 0.1,
+    "separationStrength": 6.5,
+    "laneAwarenessRange": 10
+  },
+  "economy": {
+    "startingGold": 300,
+    "incomeIntervalSeconds": 5,
+    "baseIncome": 50,
+    "mineIncome": 15,
+    "centerControlBonus": 20,
+    "mineBaseCost": 150,
+    "mineCostGrowth": 1.35,
+    "sellRefundRatio": 0.6,
+    "comebackHpDiffThreshold": 0.25,
+    "comebackMultiplier": 1.2
+  },
+  "combat": {
+    "minDamage": 1,
+    "armorScale": 100,
+    "critChance": 0.1,
+    "critMultiplier": 1.5,
+    "varianceMin": 0.9,
+    "varianceMax": 1.1,
+    "damageMatrix": {
+      "Physical": { "Light": 1.0, "Heavy": 1.0, "Fortified": 0.7 },
+      "Pierce": { "Light": 1.5, "Heavy": 0.75, "Fortified": 0.5 },
+      "Magic": { "Light": 1.0, "Heavy": 1.25, "Fortified": 0.6 },
+      "Siege": { "Light": 0.75, "Heavy": 1.0, "Fortified": 2.0 }
+    }
+  },
+  "base": {
+    "armor": 20,
+    "armorType": "Fortified",
+    "techLevels": {
+      "1": { "upgradeCost": 0, "upgradeSeconds": 0, "maxHp": 3000, "buildSlots": 8 },
+      "2": { "upgradeCost": 400, "upgradeSeconds": 30, "maxHp": 4500, "buildSlots": 10 },
+      "3": { "upgradeCost": 900, "upgradeSeconds": 45, "maxHp": 6500, "buildSlots": 12 }
+    }
+  },
+  "tower": {
+    "hp": 1100,
+    "armor": 20,
+    "armorType": "Fortified",
+    "atk": 45,
+    "attackInterval": 1.2,
+    "range": 6,
+    "damageType": "Pierce",
+    "radius": 1.0,
+    "perimeterOffsetX": 4.2,
+    "perimeterYOffsets": [0, -2.6, 2.6, -4.3, 4.3, -1.3, 1.3, -3.5, 3.5, -4.6, 4.6, 0.65]
+  },
+  "races": {
+    "human": {
+      "name": "Human",
+      "mineIncomeMultiplier": 1.15,
+      "spawnSpeedMultiplier": 1.0,
+      "unitHpMultiplier": 1.0,
+      "bonusArmor": 0,
+      "bonusArmorAppliesToStructures": false,
+      "specialUnitType": "paladin"
+    },
+    "swarm": {
+      "name": "Swarm",
+      "mineIncomeMultiplier": 1.0,
+      "spawnSpeedMultiplier": 1.135,
+      "unitHpMultiplier": 0.85,
+      "bonusArmor": 0,
+      "bonusArmorAppliesToStructures": false,
+      "specialUnitType": "broodmother"
+    },
+    "mech": {
+      "name": "Mech",
+      "mineIncomeMultiplier": 1.0,
+      "spawnSpeedMultiplier": 0.915,
+      "unitHpMultiplier": 1.0,
+      "bonusArmor": 15,
+      "bonusArmorAppliesToStructures": true,
+      "specialUnitType": "titan"
+    }
+  },
+  "buildings": {
+    "melee": {
+      "name": "Barracks",
+      "kind": "spawner",
+      "cost": 100,
+      "techRequired": 1,
+      "canUpgradeLv2": true,
+      "lv2StatMultiplier": 1.4,
+      "unitType": "melee"
+    },
+    "ranged": {
+      "name": "Archery Range",
+      "kind": "spawner",
+      "cost": 130,
+      "techRequired": 1,
+      "canUpgradeLv2": true,
+      "lv2StatMultiplier": 1.4,
+      "unitType": "ranged"
+    },
+    "tank": {
+      "name": "Armor Foundry",
+      "kind": "spawner",
+      "cost": 220,
+      "techRequired": 2,
+      "canUpgradeLv2": true,
+      "lv2StatMultiplier": 1.4,
+      "unitType": "tank"
+    },
+    "siege": {
+      "name": "Siege Workshop",
+      "kind": "spawner",
+      "cost": 300,
+      "techRequired": 2,
+      "canUpgradeLv2": true,
+      "lv2StatMultiplier": 1.4,
+      "unitType": "siege"
+    },
+    "tower": {
+      "name": "Defense Tower",
+      "kind": "tower",
+      "cost": 200,
+      "techRequired": 2,
+      "canUpgradeLv2": false,
+      "lv2StatMultiplier": 1.0
+    },
+    "special": {
+      "name": "Sanctum",
+      "kind": "spawner",
+      "cost": 450,
+      "techRequired": 3,
+      "canUpgradeLv2": true,
+      "lv2StatMultiplier": 1.4
+    },
+    "mine": {
+      "name": "Gold Mine",
+      "kind": "mine",
+      "cost": 150,
+      "techRequired": 1,
+      "canUpgradeLv2": false,
+      "lv2StatMultiplier": 1.0
+    }
+  },
+  "units": {
+    "melee": {
+      "name": "Melee",
+      "spawnInterval": 12,
+      "hp": 220,
+      "atk": 22,
+      "attackInterval": 1.35,
+      "range": 1,
+      "armor": 10,
+      "armorType": "Light",
+      "damageType": "Physical",
+      "bounty": 6,
+      "moveSpeed": 2.9,
+      "radius": 0.65,
+      "prioritizeStructures": false
+    },
+    "ranged": {
+      "name": "Ranged",
+      "spawnInterval": 16,
+      "hp": 130,
+      "atk": 30,
+      "attackInterval": 1.85,
+      "range": 5,
+      "armor": 0,
+      "armorType": "Light",
+      "damageType": "Pierce",
+      "bounty": 8,
+      "moveSpeed": 2.65,
+      "radius": 0.58,
+      "prioritizeStructures": false
+    },
+    "tank": {
+      "name": "Tank",
+      "spawnInterval": 22,
+      "hp": 600,
+      "atk": 18,
+      "attackInterval": 1.6,
+      "range": 1,
+      "armor": 40,
+      "armorType": "Heavy",
+      "damageType": "Physical",
+      "bounty": 14,
+      "moveSpeed": 2.2,
+      "radius": 0.85,
+      "prioritizeStructures": false
+    },
+    "siege": {
+      "name": "Siege",
+      "spawnInterval": 26,
+      "hp": 200,
+      "atk": 70,
+      "attackInterval": 3.0,
+      "range": 7,
+      "armor": 5,
+      "armorType": "Heavy",
+      "damageType": "Siege",
+      "bounty": 18,
+      "moveSpeed": 2.0,
+      "radius": 0.8,
+      "prioritizeStructures": true
+    },
+    "paladin": {
+      "name": "Paladin",
+      "spawnInterval": 30,
+      "hp": 520,
+      "atk": 32,
+      "attackInterval": 1.2,
+      "range": 1,
+      "armor": 30,
+      "armorType": "Heavy",
+      "damageType": "Physical",
+      "bounty": 25,
+      "moveSpeed": 2.8,
+      "radius": 0.9,
+      "prioritizeStructures": false,
+      "auraHealPerSecond": 20,
+      "auraHealRadius": 2.5
+    },
+    "broodmother": {
+      "name": "Broodmother",
+      "spawnInterval": 28,
+      "hp": 420,
+      "atk": 28,
+      "attackInterval": 1.3,
+      "range": 3.5,
+      "armor": 10,
+      "armorType": "Heavy",
+      "damageType": "Magic",
+      "bounty": 25,
+      "moveSpeed": 2.6,
+      "radius": 0.95,
+      "prioritizeStructures": false,
+      "deathSpawnUnitType": "broodling",
+      "deathSpawnCount": 6
+    },
+    "broodling": {
+      "name": "Broodling",
+      "spawnInterval": 0,
+      "hp": 45,
+      "atk": 10,
+      "attackInterval": 0.75,
+      "range": 1,
+      "armor": 0,
+      "armorType": "Light",
+      "damageType": "Physical",
+      "bounty": 1,
+      "moveSpeed": 4.4,
+      "radius": 0.42,
+      "prioritizeStructures": false
+    },
+    "titan": {
+      "name": "Titan",
+      "spawnInterval": 34,
+      "hp": 780,
+      "atk": 55,
+      "attackInterval": 2.0,
+      "range": 4.5,
+      "armor": 35,
+      "armorType": "Heavy",
+      "damageType": "Siege",
+      "bounty": 30,
+      "moveSpeed": 2.1,
+      "radius": 1.05,
+      "prioritizeStructures": false,
+      "splashRadius": 2.0
+    },
+    "boss": {
+      "name": "Colossus",
+      "spawnInterval": 999,
+      "hp": 2400,
+      "atk": 95,
+      "attackInterval": 1.4,
+      "range": 2.0,
+      "armor": 35,
+      "armorType": "Heavy",
+      "damageType": "Siege",
+      "bounty": 0,
+      "moveSpeed": 2.0,
+      "radius": 1.4,
+      "prioritizeStructures": false,
+      "splashRadius": 2.2
+    }
+  },
+  "endless": {
+    "firstWaveDelaySeconds": 8,
+    "waveIntervalSeconds": 25,
+    "minWaveIntervalSeconds": 14,
+    "waveIntervalDecayPerWave": 0.4,
+    "hpGrowthFactor": 1.08,
+    "atkGrowthFactor": 1.06,
+    "baseBudget": 4,
+    "budgetPerWave": 1.5,
+    "maxUnitsPerWave": 24,
+    "clearBonusGoldBase": 25,
+    "clearBonusGoldPerWave": 10,
+    "clearFastForwardSeconds": 4,
+    "personalitySwitchEveryWaves": 3,
+    "counterPickWeight": 0.55,
+    "tankUnlockWave": 3,
+    "siegeUnlockWave": 3,
+    "specialUnlockWave": 6,
+    "personalities": {
+      "rush": {
+        "name": "Rush",
+        "intervalMultiplier": 0.82,
+        "budgetMultiplier": 1.15,
+        "hpMultiplier": 0.9,
+        "atkMultiplier": 1.0,
+        "unitWeights": {
+          "melee": 1.5,
+          "ranged": 1.3,
+          "tank": 0.4,
+          "siege": 0.5,
+          "special": 0.6
+        }
+      },
+      "turtle": {
+        "name": "Turtle",
+        "intervalMultiplier": 1.2,
+        "budgetMultiplier": 0.9,
+        "hpMultiplier": 1.2,
+        "atkMultiplier": 1.05,
+        "unitWeights": {
+          "melee": 0.6,
+          "ranged": 0.8,
+          "tank": 1.6,
+          "siege": 1.4,
+          "special": 1.1
+        }
+      },
+      "balanced": {
+        "name": "Balanced",
+        "intervalMultiplier": 1.0,
+        "budgetMultiplier": 1.0,
+        "hpMultiplier": 1.0,
+        "atkMultiplier": 1.0,
+        "unitWeights": {
+          "melee": 1.0,
+          "ranged": 1.0,
+          "tank": 1.0,
+          "siege": 0.9,
+          "special": 1.0
+        }
+      }
+    }
+  },
+  "bot": {
+    "decisionIntervalSeconds": 2.5,
+    "targetMinesTech1": 1,
+    "targetMinesTech2": 2,
+    "targetTowersTech2": 2,
+    "tech2MinSpawners": 2,
+    "tech3MinSpawners": 4
+  },
+  "wow": {
+    "events": {
+      "intervalSeconds": 90,
+      "warningSeconds": 15,
+      "durationSeconds": 25,
+      "meteorShower": {
+        "strikeIntervalSeconds": 2.5,
+        "damage": 90,
+        "radius": 3.0,
+        "minLaneFraction": 0.15,
+        "maxLaneFraction": 0.85
+      },
+      "thickFog": {
+        "rangeMultiplier": 0.6,
+        "minEffectiveRange": 1.0
+      },
+      "goldRush": {
+        "incomeMultiplier": 1.5,
+        "bountyMultiplier": 2.0
+      },
+      "manaStorm": {
+        "damageBonus": 0.35,
+        "ultimateGainMultiplier": 2.0
+      }
+    },
+    "powerCards": {
+      "triggerSeconds": [120, 300, 540],
+      "choicesPerOffer": 3,
+      "skirmishAutoPickSeconds": 15,
+      "tierWeightsByOffer": [
+        { "common": 0.65, "rare": 0.30, "epic": 0.05 },
+        { "common": 0.25, "rare": 0.50, "epic": 0.25 },
+        { "common": 0.10, "rare": 0.40, "epic": 0.50 }
+      ],
+      "cards": [
+        {
+          "id": "sharpened_blades",
+          "name": "Sharpened Blades",
+          "tier": "common",
+          "description": "+12% Unit ATK",
+          "effects": { "atkBonus": 0.12 }
+        },
+        {
+          "id": "iron_plating",
+          "name": "Iron Plating",
+          "tier": "common",
+          "description": "+12% Unit Max HP",
+          "effects": { "hpBonus": 0.12 }
+        },
+        {
+          "id": "swift_march",
+          "name": "Swift March",
+          "tier": "common",
+          "description": "+15% Unit Move Speed",
+          "effects": { "moveSpeedBonus": 0.15 }
+        },
+        {
+          "id": "prospecting",
+          "name": "Prospecting",
+          "tier": "common",
+          "description": "+20% Gold Income",
+          "effects": { "incomeBonus": 0.20 }
+        },
+        {
+          "id": "quick_assembly",
+          "name": "Quick Assembly",
+          "tier": "common",
+          "description": "+15% Spawn Speed",
+          "effects": { "spawnSpeedBonus": 0.15 }
+        },
+        {
+          "id": "war_drums",
+          "name": "War Drums",
+          "tier": "rare",
+          "description": "+20% Unit ATK & +10% Move Speed",
+          "effects": { "atkBonus": 0.20, "moveSpeedBonus": 0.10 }
+        },
+        {
+          "id": "fortified_walls",
+          "name": "Fortified Walls",
+          "tier": "rare",
+          "description": "+15 Base & Tower Armor, Heal Base 500 HP",
+          "effects": { "structureArmorBonus": 15, "instantBaseHeal": 500 }
+        },
+        {
+          "id": "critical_edge",
+          "name": "Critical Edge",
+          "tier": "rare",
+          "description": "+12% Crit Chance & +10% Unit ATK",
+          "effects": { "critChanceBonus": 0.12, "atkBonus": 0.10 }
+        },
+        {
+          "id": "overclocked_forges",
+          "name": "Overclocked Forges",
+          "tier": "rare",
+          "description": "+25% Spawn Speed",
+          "effects": { "spawnSpeedBonus": 0.25 }
+        },
+        {
+          "id": "bounty_hunter",
+          "name": "Bounty Hunter",
+          "tier": "rare",
+          "description": "+50% Kill Bounty & +250g Instant",
+          "effects": { "bountyBonus": 0.50, "instantGold": 250 }
+        },
+        {
+          "id": "titans_blood",
+          "name": "Titan's Blood",
+          "tier": "epic",
+          "description": "+30% Unit Max HP & +15 Unit Armor",
+          "effects": { "hpBonus": 0.30, "unitArmorBonus": 15 }
+        },
+        {
+          "id": "berserker_fury",
+          "name": "Berserker Fury",
+          "tier": "epic",
+          "description": "+35% Unit ATK & +15% Crit Chance",
+          "effects": { "atkBonus": 0.35, "critChanceBonus": 0.15 }
+        },
+        {
+          "id": "golden_empire",
+          "name": "Golden Empire",
+          "tier": "epic",
+          "description": "+40% Gold Income & +450g Instant",
+          "effects": { "incomeBonus": 0.40, "instantGold": 450 }
+        },
+        {
+          "id": "awakening_surge",
+          "name": "Awakening Surge",
+          "tier": "epic",
+          "description": "+8% Awakened Spawn Chance",
+          "effects": { "awakenedChanceBonus": 0.08 }
+        },
+        {
+          "id": "ultimate_overdrive",
+          "name": "Ultimate Overdrive",
+          "tier": "epic",
+          "description": "+50% Ultimate Charge Rate & +35% Gauge",
+          "effects": { "ultimateChargeBonus": 0.50, "instantUltimateCharge": 35 }
+        }
+      ]
+    },
+    "awakened": {
+      "baseChance": 0.02,
+      "pityThreshold": 60,
+      "hpMultiplier": 3.0,
+      "atkMultiplier": 2.0,
+      "radiusMultiplier": 1.3,
+      "bountyMultiplier": 2.5
+    },
+    "midBoss": {
+      "spawnTimesSeconds": [420, 840],
+      "leashRadius": 8.0,
+      "recruitedBounty": 120
+    },
+    "ultimates": {
+      "requiredTechLevel": 3,
+      "maxGauge": 100,
+      "gaugePerDamageTaken": 0.025,
+      "human": {
+        "name": "Aegis Bulwark",
+        "shieldRatio": 0.6,
+        "durationSeconds": 8
+      },
+      "swarm": {
+        "name": "Hive Resurrection",
+        "maxReviveCount": 12,
+        "lookbackSeconds": 15,
+        "reviveHpRatio": 0.5
+      },
+      "mech": {
+        "name": "Orbital Laser",
+        "damage": 250
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "triad-front",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Triad Front — Three-Tribe 2D Auto Battle (TypeScript + Phaser 3 + Colyseus)",
+  "scripts": {
+    "dev": "pnpm --filter @triad-front/client dev",
+    "dev:server": "pnpm --filter @triad-front/server dev",
+    "build": "pnpm --filter @triad-front/shared build && pnpm --filter @triad-front/server build && pnpm --filter @triad-front/client build",
+    "test": "pnpm --filter @triad-front/shared test && pnpm --filter @triad-front/server test",
+    "typecheck": "pnpm --filter @triad-front/shared typecheck && pnpm --filter @triad-front/server typecheck && pnpm --filter @triad-front/client typecheck",
+    "sim:balance": "pnpm --filter @triad-front/shared build && node scripts/balance-sim.mjs"
+  },
+  "packageManager": "pnpm@11.5.0"
+}
