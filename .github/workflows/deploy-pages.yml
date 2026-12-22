@@ -35,7 +35,7 @@ jobs:
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
         run: |
           pnpm --filter @triad-front/shared build
-          pnpm --filter @triad-front/client build -- --base="./"
+          pnpm --filter @triad-front/client build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: packages/client/dist
