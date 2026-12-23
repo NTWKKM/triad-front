@@ -31,6 +31,12 @@ import {
 } from '../net/pvpClient.js';
 import { audioManager } from '../audio/AudioManager.js';
 import {
+  recordMatchCompleted,
+  recordRelicEquipped,
+  recordThreeStarForge,
+  recordTraitsFromPlayer,
+} from '../net/metaProgress.js';
+import {
   ALL_UNIT_SPRITE_IDS,
   EntityVisual,
   unitAnimKey,
@@ -54,6 +60,8 @@ export class BattleScene extends Phaser.Scene {
   public pvpError: string | null = null;
   public sparringEnabled = true;
   public paused = true;
+  public tftMode = true;
+  public gameSpeed: 1 | 2 = 1;
   public leftRace: RaceId = 'human';
   public rightRace: RaceId = 'swarm';
   public leftCosmetic: CosmeticThemeId = getSavedCosmetic();
@@ -68,6 +76,7 @@ export class BattleScene extends Phaser.Scene {
   private rightBot!: BotController;
   private recorder: ReplayRecorder | null = null;
   private localReplaySaved = false;
+  private metaMatchRecorded = false;
   private pvpClient = new PvpNetworkClient();
   private endlessScoreSubmitted = false;
   private callbacks: BattleSceneCallbacks = {};
@@ -121,18 +130,24 @@ export class BattleScene extends Phaser.Scene {
   }
 
   public init(): void {
-    this.resetMatch(Math.floor(Date.now() % 1_000_000), true);
+    const autostart =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('autostart') === '1';
+    this.resetMatch(Math.floor(Date.now() % 1_000_000), !autostart);
+    this.syncBodyState(autostart ? 'playing' : 'title');
   }
 
   public startMatch(
     mode: GameMode,
     leftRace: RaceId,
     rightRace: RaceId,
-    leftCosmetic: CosmeticThemeId = getSavedCosmetic()
+    leftCosmetic: CosmeticThemeId = getSavedCosmetic(),
+    tftMode = true
   ): void {
     void this.pvpClient.disconnect();
     this.clientMode = mode;
     this.mode = mode;
+    this.tftMode = tftMode;
     this.localSide = 'left';
     this.pvpMeta = null;
     this.pvpStatusText = '';
@@ -144,6 +159,22 @@ export class BattleScene extends Phaser.Scene {
     this.leftCosmetic = leftCosmetic;
     this.rightCosmetic = 'classic';
     this.resetMatch(Math.floor(Date.now() % 1_000_000), false);
+    this.syncBodyState('playing');
+  }
+
+  private syncBodyState(explicit?: 'title' | 'playing' | 'paused' | 'gameover'): void {
+    if (typeof document === 'undefined') return;
+    if (explicit) {
+      document.body.dataset.state = explicit;
+      return;
+    }
+    if (this.state?.winner !== null) {
+      document.body.dataset.state = 'gameover';
+    } else if (this.paused) {
+      document.body.dataset.state = 'paused';
+    } else {
+      document.body.dataset.state = 'playing';
+    }
   }
 
   public async startPvpMatch(options: PvpJoinOptions): Promise<void> {
@@ -381,6 +412,7 @@ export class BattleScene extends Phaser.Scene {
     this.clearVisuals();
     this.endlessScoreSubmitted = false;
     this.localReplaySaved = false;
+    this.metaMatchRecorded = false;
     this.lastCompletedReplay = null;
     this.state = createGameState({
       mode: this.mode,
@@ -388,6 +420,7 @@ export class BattleScene extends Phaser.Scene {
       config: this.config,
       leftRace: this.leftRace,
       rightRace: this.rightRace,
+      tftEnabled: this.tftMode,
     });
     const identity = getOrCreatePlayerIdentity();
     this.recorder = new ReplayRecorder({
@@ -528,6 +561,7 @@ export class BattleScene extends Phaser.Scene {
     const res = applyCommand(this.state, cmd, this.config);
     if (res.ok) {
       this.recorder?.recordCommand(this.state.tick, cmd);
+      if (side === this.localSide) recordTraitsFromPlayer(this.state.players[side]);
       this.drawTowers();
       this.emitHudSync();
     }
@@ -572,6 +606,12 @@ export class BattleScene extends Phaser.Scene {
     const res = applyCommand(this.state, cmd, this.config);
     if (res.ok) {
       this.recorder?.recordCommand(this.state.tick, cmd);
+      if (res.events) this.handleSimEvents(res.events);
+      if (side === this.localSide) {
+        recordTraitsFromPlayer(this.state.players[side]);
+        const upgraded = this.state.players[side].buildings.find((b) => b.id === buildingId);
+        if (upgraded?.level === 3) recordThreeStarForge();
+      }
       this.emitHudSync();
     }
     return res.ok;
@@ -586,6 +626,66 @@ export class BattleScene extends Phaser.Scene {
     const res = applyCommand(this.state, cmd, this.config);
     if (res.ok) {
       this.recorder?.recordCommand(this.state.tick, cmd);
+      if (res.events) this.handleSimEvents(res.events);
+      this.emitHudSync();
+    }
+    return res.ok;
+  }
+
+  public issueRerollPowerCard(side: Side): boolean {
+    if (this.clientMode === 'spectate' || this.clientMode === 'replay') return false;
+    if (this.clientMode === 'pvp') {
+      return this.pvpClient.sendCommand({ type: 'reroll_power_card' });
+    }
+    const cmd: SimCommand = { type: 'reroll_power_card', side };
+    const res = applyCommand(this.state, cmd, this.config);
+    if (res.ok) {
+      this.recorder?.recordCommand(this.state.tick, cmd);
+      if (res.events) this.handleSimEvents(res.events);
+      this.emitHudSync();
+    }
+    return res.ok;
+  }
+
+  public issueForgeRelic(side: Side): boolean {
+    if (this.clientMode === 'spectate' || this.clientMode === 'replay') return false;
+    if (this.clientMode === 'pvp') {
+      return this.pvpClient.sendCommand({ type: 'forge_relic' });
+    }
+    const cmd: SimCommand = { type: 'forge_relic', side };
+    const res = applyCommand(this.state, cmd, this.config);
+    if (res.ok) {
+      this.recorder?.recordCommand(this.state.tick, cmd);
+      if (res.events) this.handleSimEvents(res.events);
+      this.emitHudSync();
+    }
+    return res.ok;
+  }
+
+  public issueChooseRelic(side: Side, relicId: string): boolean {
+    if (this.clientMode === 'spectate' || this.clientMode === 'replay') return false;
+    if (this.clientMode === 'pvp') {
+      return this.pvpClient.sendCommand({ type: 'choose_relic', relicId });
+    }
+    const cmd: SimCommand = { type: 'choose_relic', side, relicId };
+    const res = applyCommand(this.state, cmd, this.config);
+    if (res.ok) {
+      this.recorder?.recordCommand(this.state.tick, cmd);
+      this.emitHudSync();
+    }
+    return res.ok;
+  }
+
+  public issueEquipRelic(side: Side, buildingId: number, relicId: string): boolean {
+    if (this.clientMode === 'spectate' || this.clientMode === 'replay') return false;
+    if (this.clientMode === 'pvp') {
+      return this.pvpClient.sendCommand({ type: 'equip_relic', buildingId, relicId });
+    }
+    const cmd: SimCommand = { type: 'equip_relic', side, buildingId, relicId };
+    const res = applyCommand(this.state, cmd, this.config);
+    if (res.ok) {
+      this.recorder?.recordCommand(this.state.tick, cmd);
+      if (side === this.localSide) recordRelicEquipped(relicId);
       if (res.events) this.handleSimEvents(res.events);
       this.emitHudSync();
     }
@@ -619,8 +719,14 @@ export class BattleScene extends Phaser.Scene {
     this.emitHudSync();
   }
 
+  public toggleGameSpeed(): void {
+    this.gameSpeed = this.gameSpeed === 1 ? 2 : 1;
+    this.emitHudSync();
+  }
+
   public togglePause(): void {
     this.paused = !this.paused;
+    this.syncBodyState();
     this.emitHudSync();
   }
 
@@ -662,10 +768,11 @@ export class BattleScene extends Phaser.Scene {
       !this.paused &&
       this.state.winner === null
     ) {
-      this.accumulator += dtSec;
+      this.accumulator += dtSec * this.gameSpeed;
       let stepped = false;
+      let stepsThisFrame = 0;
 
-      while (this.accumulator >= fixedDt) {
+      while (this.accumulator >= fixedDt && stepsThisFrame < 8) {
         this.accumulator -= fixedDt;
         if (this.mode === 'skirmish' && this.sparringEnabled && !this.state.powerCardPaused) {
           const botRes = this.rightBot.step(this.state, fixedDt, this.config, (cmd) => {
@@ -678,6 +785,7 @@ export class BattleScene extends Phaser.Scene {
         const events = stepSimulation(this.state, this.config);
         this.handleSimEvents(events);
         stepped = true;
+        stepsThisFrame += 1;
         if (this.state.winner !== null) {
           break;
         }
@@ -687,6 +795,18 @@ export class BattleScene extends Phaser.Scene {
         this.localReplaySaved = true;
         this.lastCompletedReplay = this.recorder.finalize(this.state);
         saveLocalReplay(this.lastCompletedReplay);
+      }
+
+      if (this.state.winner !== null && !this.metaMatchRecorded) {
+        this.metaMatchRecorded = true;
+        recordTraitsFromPlayer(this.state.players.left);
+        recordMatchCompleted({
+          mode: this.mode,
+          won: this.state.winner === 'left',
+          wavesCleared: this.state.endless?.wavesCleared,
+          endlessScore: this.state.endless?.score,
+        });
+        this.syncBodyState('gameover');
       }
 
       if (stepped) {
@@ -982,6 +1102,24 @@ export class BattleScene extends Phaser.Scene {
           });
           this.spawnFloatingText(cx, this.laneCenterY - 95, 'Hive Resurrection', '#c9a6f0', 20);
         }
+      } else if (ev.type === 'building_upgraded' && ev.side === this.localSide) {
+        audioManager.playSfx('tech_upgraded');
+        const bx = this.worldToScreenX(
+          ev.side === 'left' ? this.config.arena.leftBaseX : this.config.arena.rightBaseX
+        );
+        this.spawnFloatingText(
+          bx + 18,
+          this.laneCenterY - 82,
+          ev.level === 3 ? '★★★ Masterwork!' : '★★ Upgraded',
+          ev.level === 3 ? '#fbbf24' : '#e2e8f0',
+          ev.level === 3 ? 17 : 14
+        );
+      } else if (ev.type === 'relic_offered' && ev.side === this.localSide) {
+        audioManager.playSfx('power_card_offer');
+      } else if (ev.type === 'relic_equipped' && ev.side === this.localSide) {
+        audioManager.playSfx('tech_upgraded');
+        const bx = this.worldToScreenX(this.config.arena.leftBaseX);
+        this.spawnFloatingText(bx + 20, this.laneCenterY - 62, 'Relic forged!', '#c084fc', 14);
       } else if (ev.type === 'victory') {
         audioManager.playSfx(ev.winner === this.localSide ? 'victory' : 'defeat');
         this.cameras.main.shake(300, 0.008);

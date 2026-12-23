@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { RaceId, UnitSide, UnitState, UnitType } from '@triad-front/shared';
+import { getRelicById, type RaceId, type UnitSide, type UnitState, type UnitType } from '@triad-front/shared';
 
 export interface SpriteTextureMap {
   [key: string]: string | undefined;
@@ -72,6 +72,9 @@ export class EntityVisual {
   private readonly pixelRadius: number;
   private readonly awakened: boolean;
   private readonly isBoss: boolean;
+  private readonly starLevel: 1 | 2 | 3;
+  private readonly relics: string[];
+  private readonly badgeGraphics: Phaser.GameObjects.Graphics;
   private lastShieldPositive = false;
   private isAttacking = false;
 
@@ -90,11 +93,14 @@ export class EntityVisual {
     this.pixelRadius = pixelRadius;
     this.awakened = unit.awakened;
     this.isBoss = unit.isBoss;
+    this.starLevel = unit.starLevel ?? 1;
+    this.relics = unit.relics ?? [];
     this.hpBarWidth = unit.isBoss ? Math.max(54, pixelRadius * 2.6) : Math.max(24, pixelRadius * 2.2);
 
     this.container = scene.add.container(px, py);
     this.auraGraphics = scene.add.graphics();
     this.shieldGraphics = scene.add.graphics();
+    this.badgeGraphics = scene.add.graphics();
     this.container.add(this.auraGraphics);
     this.drawAura();
 
@@ -157,7 +163,8 @@ export class EntityVisual {
     );
     this.shieldBarFill.setOrigin(0, 0.5);
     this.shieldBarFill.setVisible(false);
-    this.container.add([this.hpBarBg, this.hpBarFill, this.shieldBarFill]);
+    this.container.add([this.hpBarBg, this.hpBarFill, this.shieldBarFill, this.badgeGraphics]);
+    this.drawBadges(barY);
   }
 
   private getBarColor(): number {
@@ -183,6 +190,52 @@ export class EntityVisual {
       const auraColor = this.side === 'neutral' ? 0xd4a648 : this.side === 'left' ? 0x4f86f7 : 0xd94848;
       g.fillStyle(auraColor, 0.16);
       g.fillEllipse(0, r * 0.3, r * 3.1, r * 1.35);
+    } else if (this.starLevel === 3) {
+      g.fillStyle(0xfbbf24, 0.18);
+      g.fillEllipse(0, r * 0.25, r * 2.9, r * 1.3);
+      g.lineStyle(2, 0xfde68a, 0.85);
+      g.strokeEllipse(0, r * 0.25, r * 2.6, r * 1.15);
+    } else if (this.starLevel === 2) {
+      g.lineStyle(1.4, 0xcbd5e1, 0.55);
+      g.strokeEllipse(0, r * 0.25, r * 2.35, r * 1.0);
+    }
+  }
+
+  private drawBadges(barY: number): void {
+    const g = this.badgeGraphics;
+    g.clear();
+    if (this.starLevel >= 2) {
+      const color = this.starLevel === 3 ? 0xfbbf24 : 0xe2e8f0;
+      const stroke = 0x141218;
+      const spacing = 7;
+      const startX = -((this.starLevel - 1) * spacing) / 2;
+      const sy = barY - 7;
+      for (let i = 0; i < this.starLevel; i++) {
+        const cx = startX + i * spacing;
+        g.fillStyle(color, 1);
+        g.lineStyle(1, stroke, 0.9);
+        g.beginPath();
+        g.moveTo(cx, sy - 3);
+        g.lineTo(cx + 3, sy);
+        g.lineTo(cx, sy + 3);
+        g.lineTo(cx - 3, sy);
+        g.closePath();
+        g.fillPath();
+        g.strokePath();
+      }
+    }
+    if (this.relics.length > 0) {
+      const spacing = 6;
+      const startX = -((this.relics.length - 1) * spacing) / 2;
+      const ry = barY + 6;
+      for (let i = 0; i < this.relics.length; i++) {
+        const relic = getRelicById(this.relics[i]!);
+        const cx = startX + i * spacing;
+        g.fillStyle(relic?.colorHex ?? 0xfbbf24, 1);
+        g.lineStyle(1, 0x141218, 0.95);
+        g.fillCircle(cx, ry, 2.5);
+        g.strokeCircle(cx, ry, 2.5);
+      }
     }
   }
 

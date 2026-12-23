@@ -12,10 +12,25 @@ import {
   getPlayerCardBonuses,
   isBattlefieldEventActive,
   rollAwakenedSpawn,
+  rollPowerCardChoices,
   stepBattlefieldEvents,
   stepMidBossSpawns,
   stepPowerCards,
 } from './wow.js';
+import {
+  TFT_FIRST_RELIC_DROP_SECONDS,
+  TFT_LV3_BONUS_ARMOR,
+  TFT_LV3_STAT_MULTIPLIER,
+  TFT_MAX_RELICS_PER_BUILDING,
+  TFT_RELIC_DROP_INTERVAL_SECONDS,
+  TFT_RELIC_FORGE_COST,
+  calculateInterestBonus,
+  getBuildingRelicBonuses,
+  getLv3UpgradeCost,
+  getPlayerTraitBonuses,
+  getRelicById,
+  rollRelicChoices,
+} from './tft.js';
 import type {
   BuildingState,
   BuildingType,
@@ -42,6 +57,7 @@ export interface CreateGameOptions {
   leftRace?: RaceId;
   rightRace?: RaceId;
   endlessPersonality?: EndlessPersonality;
+  tftEnabled?: boolean;
 }
 
 const INITIAL_SPAWN_DELAY_SECONDS = 1.5;
@@ -81,6 +97,10 @@ function createPlayerState(side: Side, race: RaceId, config: GameConfig): Player
     powerCards: [],
     pendingPowerCardOffer: null,
     recentDeaths: [],
+    relicInventory: [],
+    pendingRelicOffer: null,
+    lastInterest: 0,
+    nextRelicDropAt: TFT_FIRST_RELIC_DROP_SECONDS,
   };
 }
 
@@ -118,6 +138,7 @@ export function createGameState(options: CreateGameOptions = {}): GameState {
     bossSpawnsFired: 0,
     powerCardPaused: false,
     winner: null,
+    tftEnabled: Boolean(options.tftEnabled),
   };
 }
 
@@ -269,6 +290,9 @@ export function applyCommand(
     if (!removed) {
       return { ok: false, reason: 'Building not found' };
     }
+    if (removed.relics && removed.relics.length > 0) {
+      player.relicInventory = [...(player.relicInventory ?? []), ...removed.relics];
+    }
     if (removed.type === 'tower') {
       state.towers = state.towers.filter((t) => t.id !== removed.id);
     }
@@ -306,30 +330,151 @@ export function applyCommand(
     if (!building) {
       return { ok: false, reason: 'Building not found' };
     }
-    if (player.techLevel < 2) {
-      return { ok: false, reason: 'Requires Tech 2' };
-    }
     const bCfg = config.buildings[building.type];
     if (!bCfg.canUpgradeLv2) {
       return { ok: false, reason: 'Building cannot be upgraded' };
     }
-    if (building.level >= 2) {
-      return { ok: false, reason: 'Building already at Lv2' };
+    if (building.level === 1) {
+      if (player.techLevel < 2) {
+        return { ok: false, reason: 'Requires Tech 2' };
+      }
+      const upgradeCost = bCfg.cost;
+      if (player.gold < upgradeCost) {
+        return { ok: false, reason: 'Insufficient gold' };
+      }
+      player.gold -= upgradeCost;
+      building.level = 2;
+      building.investedGold += upgradeCost;
+      return {
+        ok: true,
+        buildingId: building.id,
+        events: [{ type: 'building_upgraded', side: command.side, buildingId: building.id, level: 2 }],
+      };
     }
-    const upgradeCost = bCfg.cost;
-    if (player.gold < upgradeCost) {
-      return { ok: false, reason: 'Insufficient gold' };
+    if (building.level === 2 && state.tftEnabled) {
+      if (player.techLevel < 3) {
+        return { ok: false, reason: 'Requires Tech 3' };
+      }
+      const upgradeCost = getLv3UpgradeCost(bCfg.cost);
+      if (player.gold < upgradeCost) {
+        return { ok: false, reason: 'Insufficient gold' };
+      }
+      player.gold -= upgradeCost;
+      building.level = 3;
+      building.investedGold += upgradeCost;
+      return {
+        ok: true,
+        buildingId: building.id,
+        events: [{ type: 'building_upgraded', side: command.side, buildingId: building.id, level: 3 }],
+      };
     }
-    player.gold -= upgradeCost;
-    building.level = 2;
-    building.investedGold += upgradeCost;
-    return { ok: true, buildingId: building.id };
+    return { ok: false, reason: state.tftEnabled ? 'Building already at Lv3' : 'Building already at Lv2' };
   }
 
   if (command.type === 'choose_power_card') {
     const events: SimEvent[] = [];
     const res = applyPowerCardChoice(state, command.side, command.cardId, config, false, events);
     return res.ok ? { ok: true, events } : { ok: false, reason: res.reason };
+  }
+
+  if (command.type === 'reroll_power_card') {
+    const offer = player.pendingPowerCardOffer;
+    if (!offer) {
+      return { ok: false, reason: 'No active power card offer' };
+    }
+    const remaining = offer.rerollsRemaining ?? 0;
+    if (remaining <= 0) {
+      return { ok: false, reason: 'No rerolls remaining' };
+    }
+    const rng = new SeededRng(state.seed);
+    rng.setState(state.rngState);
+    offer.choices = rollPowerCardChoices(offer.offerIndex, config, rng);
+    offer.rerollsRemaining = remaining - 1;
+    state.rngState = rng.getState();
+    return {
+      ok: true,
+      events: [
+        {
+          type: 'power_card_offered',
+          side: command.side,
+          choices: [...offer.choices],
+          expiresIn: offer.remainingSeconds,
+        },
+      ],
+    };
+  }
+
+  if (command.type === 'forge_relic') {
+    if (!state.tftEnabled) {
+      return { ok: false, reason: 'Relics require Tactics mode' };
+    }
+    if (player.pendingRelicOffer) {
+      return { ok: false, reason: 'Choose current relic first' };
+    }
+    if (player.gold < TFT_RELIC_FORGE_COST) {
+      return { ok: false, reason: 'Insufficient gold' };
+    }
+    player.gold -= TFT_RELIC_FORGE_COST;
+    const rng = new SeededRng(state.seed);
+    rng.setState(state.rngState);
+    const choices = rollRelicChoices(rng, 3);
+    state.rngState = rng.getState();
+    player.pendingRelicOffer = { choices };
+    return {
+      ok: true,
+      events: [{ type: 'relic_offered', side: command.side, choices: [...choices], freeDrop: false }],
+    };
+  }
+
+  if (command.type === 'choose_relic') {
+    const offer = player.pendingRelicOffer;
+    if (!offer) {
+      return { ok: false, reason: 'No active relic offer' };
+    }
+    if (!offer.choices.includes(command.relicId)) {
+      return { ok: false, reason: 'Relic not in offer' };
+    }
+    if (!getRelicById(command.relicId)) {
+      return { ok: false, reason: 'Unknown relic' };
+    }
+    player.relicInventory = [...(player.relicInventory ?? []), command.relicId];
+    player.pendingRelicOffer = null;
+    return { ok: true };
+  }
+
+  if (command.type === 'equip_relic') {
+    const building = player.buildings.find((b) => b.id === command.buildingId);
+    if (!building) {
+      return { ok: false, reason: 'Building not found' };
+    }
+    const bCfg = config.buildings[building.type];
+    if (bCfg.kind !== 'spawner') {
+      return { ok: false, reason: 'Relics can only equip to unit spawners' };
+    }
+    const inv = player.relicInventory ?? [];
+    const invIdx = inv.indexOf(command.relicId);
+    if (invIdx === -1) {
+      return { ok: false, reason: 'Relic not in inventory' };
+    }
+    const current = building.relics ?? [];
+    if (current.length >= TFT_MAX_RELICS_PER_BUILDING) {
+      return { ok: false, reason: `Max ${TFT_MAX_RELICS_PER_BUILDING} relics per slot` };
+    }
+    inv.splice(invIdx, 1);
+    player.relicInventory = inv;
+    building.relics = [...current, command.relicId];
+    return {
+      ok: true,
+      buildingId: building.id,
+      events: [
+        {
+          type: 'relic_equipped',
+          side: command.side,
+          buildingId: building.id,
+          relicId: command.relicId,
+        },
+      ],
+    };
   }
 
   if (command.type === 'cast_ultimate') {
@@ -475,20 +620,31 @@ function spawnUnit(
   state: GameState,
   side: Side,
   unitType: UnitType,
-  buildingLevel: 1 | 2,
+  buildingLevel: 1 | 2 | 3,
   lv2StatMultiplier: number,
   config: GameConfig,
   rng: SeededRng,
   overridePos?: { x: number; y: number },
   applyRaceHpMultiplier = true,
   statScale?: { hpMultiplier: number; atkMultiplier: number },
-  awakened = false
+  awakened = false,
+  sourceBuilding?: BuildingState
 ): UnitState {
   const uCfg = config.units[unitType];
   const player = state.players[side];
   const raceCfg = config.races[player.race];
   const cardBonuses = getPlayerCardBonuses(player, config);
-  const lvMult = buildingLevel === 2 ? lv2StatMultiplier : 1.0;
+  const traitBonuses = state.tftEnabled ? getPlayerTraitBonuses(player) : null;
+  const relicBonuses =
+    state.tftEnabled && sourceBuilding ? getBuildingRelicBonuses(sourceBuilding) : null;
+
+  const lvMult =
+    buildingLevel === 3
+      ? TFT_LV3_STAT_MULTIPLIER
+      : buildingLevel === 2
+        ? lv2StatMultiplier
+        : 1.0;
+  const lv3Armor = buildingLevel === 3 ? TFT_LV3_BONUS_ARMOR : 0;
   const raceHpMult = applyRaceHpMultiplier ? raceCfg.unitHpMultiplier : 1.0;
   const awkCfg = config.wow.awakened;
   const awkHpMult = awakened ? awkCfg.hpMultiplier : 1.0;
@@ -496,13 +652,27 @@ function spawnUnit(
   const awkRadiusMult = awakened ? awkCfg.radiusMultiplier : 1.0;
   const awkBountyMult = awakened ? awkCfg.bountyMultiplier : 1.0;
 
+  const totalHpBonus =
+    cardBonuses.hpBonus + (traitBonuses?.hpBonus ?? 0) + (relicBonuses?.hpBonus ?? 0);
+  const totalAtkBonus =
+    cardBonuses.atkBonus + (traitBonuses?.atkBonus ?? 0) + (relicBonuses?.atkBonus ?? 0);
+  const totalMoveBonus =
+    cardBonuses.moveSpeedBonus +
+    (traitBonuses?.moveSpeedBonus ?? 0) +
+    (relicBonuses?.moveSpeedBonus ?? 0);
+  const totalArmorBonus =
+    cardBonuses.unitArmorBonus +
+    (traitBonuses?.armorBonus ?? 0) +
+    (relicBonuses?.armorBonus ?? 0) +
+    lv3Armor;
+
   const maxHp = Math.max(
     1,
     Math.round(
       uCfg.hp *
         raceHpMult *
         lvMult *
-        (1 + cardBonuses.hpBonus) *
+        (1 + totalHpBonus) *
         (statScale?.hpMultiplier ?? 1) *
         awkHpMult
     )
@@ -512,14 +682,15 @@ function spawnUnit(
     Math.round(
       uCfg.atk *
         lvMult *
-        (1 + cardBonuses.atkBonus) *
+        (1 + totalAtkBonus) *
         (statScale?.atkMultiplier ?? 1) *
         awkAtkMult
     )
   );
-  const armor = uCfg.armor + raceCfg.bonusArmor + cardBonuses.unitArmorBonus;
-  const moveSpeed = uCfg.moveSpeed * (1 + cardBonuses.moveSpeedBonus);
-  const radius = uCfg.radius * awkRadiusMult;
+  const armor = uCfg.armor + raceCfg.bonusArmor + totalArmorBonus;
+  const moveSpeed = uCfg.moveSpeed * (1 + totalMoveBonus);
+  const starRadiusMult = buildingLevel === 3 ? 1.16 : 1.0;
+  const radius = uCfg.radius * awkRadiusMult * starRadiusMult;
   const bounty = Math.round(uCfg.bounty * awkBountyMult);
 
   const baseX = getBaseX(side, config);
@@ -561,6 +732,11 @@ function spawnUnit(
     awakened,
     isBoss: false,
     targetId: null,
+    starLevel: buildingLevel,
+    relics: sourceBuilding?.relics?.length ? [...sourceBuilding.relics] : undefined,
+    critChanceBonus: (traitBonuses?.critChanceBonus ?? 0) + (relicBonuses?.critChanceBonus ?? 0),
+    lifesteal: relicBonuses?.lifesteal ?? 0,
+    bountyBonus: relicBonuses?.bountyBonus ?? 0,
   };
   return unit;
 }
@@ -595,6 +771,14 @@ function handleUnitDeath(
         x: deadUnit.x,
         y: deadUnit.y,
       });
+      if (state.tftEnabled) {
+        const kp = state.players[killerSide];
+        if (!kp.pendingRelicOffer) {
+          const choices = rollRelicChoices(rng, 3);
+          kp.pendingRelicOffer = { choices };
+          events.push({ type: 'relic_offered', side: killerSide, choices: [...choices], freeDrop: true });
+        }
+      }
     } else {
       deadUnit.hp = 1;
     }
@@ -779,17 +963,38 @@ export function stepSimulation(
     handleUnitDeath(state, deadUnit, 'neutral', config, rng, events, unitCounts, pendingSpawns);
   });
 
+  // 0c2. TFT free Relic Anvil drops
+  if (state.tftEnabled) {
+    const dropSides: readonly Side[] = state.mode === 'endless' ? ['left'] : ['left'];
+    for (const side of dropSides) {
+      const player = state.players[side];
+      const nextAt = player.nextRelicDropAt ?? TFT_FIRST_RELIC_DROP_SECONDS;
+      if (state.elapsedSeconds + 1e-9 >= nextAt && !player.pendingRelicOffer) {
+        const choices = rollRelicChoices(rng, 3);
+        player.pendingRelicOffer = { choices };
+        player.nextRelicDropAt = nextAt + TFT_RELIC_DROP_INTERVAL_SECONDS;
+        events.push({ type: 'relic_offered', side, choices: [...choices], freeDrop: true });
+      }
+    }
+  }
+
   for (const side of ['left', 'right'] as const) {
     const player = state.players[side];
     const raceCfg = config.races[player.race];
     const cardBonuses = getPlayerCardBonuses(player, config);
-    const spawnSpeedMult = raceCfg.spawnSpeedMultiplier * (1 + cardBonuses.spawnSpeedBonus);
+    const traitBonuses = state.tftEnabled ? getPlayerTraitBonuses(player) : null;
+    const baseSpawnSpeedMult =
+      raceCfg.spawnSpeedMultiplier *
+      (1 + cardBonuses.spawnSpeedBonus + (traitBonuses?.spawnSpeedBonus ?? 0));
     for (const b of player.buildings) {
       const bCfg = config.buildings[b.type];
       if (bCfg.kind !== 'spawner') continue;
       const unitType = getSpawnerUnitType(player, b.type, config);
       if (!unitType) continue;
       if (unitCounts[side] >= config.simulation.unitCapPerSide) continue;
+
+      const relicSpawnBonus = state.tftEnabled ? getBuildingRelicBonuses(b).spawnSpeedBonus : 0;
+      const spawnSpeedMult = baseSpawnSpeedMult * (1 + relicSpawnBonus);
 
       b.spawnTimer -= dt;
       if (b.spawnTimer <= 0) {
@@ -805,7 +1010,8 @@ export function stepSimulation(
           undefined,
           true,
           undefined,
-          isAwakened
+          isAwakened,
+          b
         );
         state.units.push(unit);
         unitCounts[side] += 1;
@@ -921,7 +1127,12 @@ export function stepSimulation(
       : Infinity;
     const attackerCritBonus = isNeutral
       ? 0
-      : getPlayerCardBonuses(state.players[unit.side as Side], config).critChanceBonus;
+      : getPlayerCardBonuses(state.players[unit.side as Side], config).critChanceBonus +
+        (unit.critChanceBonus ?? 0);
+    const attackerStructBonus =
+      isNeutral || !state.tftEnabled
+        ? 0
+        : getPlayerTraitBonuses(state.players[unit.side as Side]).structureDamageBonus;
 
     // Find nearest living enemy unit (player units also target neutral Mid Boss; neutral boss targets both sides)
     let nearestEnemy: UnitState | null = null;
@@ -1022,6 +1233,9 @@ export function stepSimulation(
             rng
           );
           applyUnitDamageWithShield(targetUnit, res.damage);
+          if (unit.lifesteal && unit.lifesteal > 0 && unit.hp < unit.maxHp) {
+            unit.hp = Math.min(unit.maxHp, unit.hp + Math.round(res.damage * unit.lifesteal));
+          }
           if (targetUnit.side !== 'neutral') {
             addUltimateGauge(state, targetUnit.side, res.damage, config);
           }
@@ -1043,18 +1257,25 @@ export function stepSimulation(
 
           if (targetUnit.hp <= 0) {
             handleUnitDeath(state, targetUnit, unit.side, config, rng, events, unitCounts, pendingSpawns);
+            if (unit.bountyBonus && unit.bountyBonus > 0 && (unit.side === 'left' || unit.side === 'right')) {
+              state.players[unit.side].gold += Math.round(targetUnit.bounty * unit.bountyBonus);
+            }
           }
         } else if (targetTower && enemySide) {
           impactX = targetTower.x;
           impactY = targetTower.y;
           primaryTowerId = targetTower.id;
+          const structBuffs =
+            attackerStructBonus > 0
+              ? [...(eventDamageBuffs ?? []), attackerStructBonus]
+              : eventDamageBuffs;
           const res = calculateDamage(
             {
               atk: unit.atk,
               damageType: unit.damageType,
               armor: targetTower.armor,
               armorType: targetTower.armorType,
-              damageBuffs: eventDamageBuffs,
+              damageBuffs: structBuffs,
               critChanceBonus: attackerCritBonus,
             },
             config,
@@ -1083,13 +1304,17 @@ export function stepSimulation(
           }
         } else if (targetBase && enemySide) {
           const enemyPlayer = state.players[enemySide];
+          const baseStructBuffs =
+            attackerStructBonus > 0
+              ? [...(eventDamageBuffs ?? []), attackerStructBonus]
+              : eventDamageBuffs;
           const res = calculateDamage(
             {
               atk: unit.atk,
               damageType: unit.damageType,
               armor: enemyPlayer.baseArmor,
               armorType: config.base.armorType,
-              damageBuffs: eventDamageBuffs,
+              damageBuffs: baseStructBuffs,
               critChanceBonus: attackerCritBonus,
             },
             config,
@@ -1499,8 +1724,11 @@ export function stepSimulation(
         config
       );
       const cardBonuses = getPlayerCardBonuses(player, config);
+      const traitIncomeBonus = state.tftEnabled ? getPlayerTraitBonuses(player).incomeBonus : 0;
+      const interest = state.tftEnabled ? calculateInterestBonus(player.gold) : 0;
+      player.lastInterest = interest;
       const finalAmount = Math.round(
-        inc.amount * (1 + cardBonuses.incomeBonus) * goldRushIncomeMult
+        (inc.amount + interest) * (1 + cardBonuses.incomeBonus + traitIncomeBonus) * goldRushIncomeMult
       );
       player.gold += finalAmount;
       player.lastIncome = finalAmount;

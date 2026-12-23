@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { Server } from '@colyseus/core';
@@ -19,6 +21,7 @@ export interface CreateServerOptions {
   store?: LeaderboardStore;
   dbPath?: string;
   config?: GameConfig;
+  clientDistDir?: string;
 }
 
 export interface RunningTriadServer {
@@ -26,7 +29,7 @@ export interface RunningTriadServer {
   httpServer: http.Server;
   gameServer: Server;
   store: LeaderboardStore;
-  listen: (port?: number) => Promise<{ port: number; httpUrl: string; wsUrl: string }>;
+  listen: (port?: number, host?: string) => Promise<{ port: number; httpUrl: string; wsUrl: string }>;
   close: () => Promise<void>;
 }
 
@@ -121,6 +124,14 @@ export function createTriadServer(options: CreateServerOptions = {}): RunningTri
     res.json({ rooms });
   });
 
+  if (options.clientDistDir && fs.existsSync(options.clientDistDir)) {
+    const clientDistDir = options.clientDistDir;
+    app.use(express.static(clientDistDir));
+    app.get(/^(?!\/api(?:\/|$))/, (_req, res) => {
+      res.sendFile(path.join(clientDistDir, 'index.html'));
+    });
+  }
+
   const httpServer = http.createServer(app);
   const gameServer = new Server({
     greet: false,
@@ -136,14 +147,15 @@ export function createTriadServer(options: CreateServerOptions = {}): RunningTri
     httpServer,
     gameServer,
     store,
-    async listen(port = Number(process.env.PORT ?? 2567)) {
-      await gameServer.listen(port);
+    async listen(port = Number(process.env.PORT ?? 3000), host = process.env.HOST ?? '0.0.0.0') {
+      await gameServer.listen(port, host);
       const addr = httpServer.address() as AddressInfo | null;
       const boundPort = addr?.port ?? port;
+      const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
       return {
         port: boundPort,
-        httpUrl: `http://127.0.0.1:${boundPort}`,
-        wsUrl: `ws://127.0.0.1:${boundPort}`,
+        httpUrl: `http://${displayHost}:${boundPort}`,
+        wsUrl: `ws://${displayHost}:${boundPort}`,
       };
     },
     async close() {

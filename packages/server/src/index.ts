@@ -1,10 +1,16 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createTriadServer } from './app.js';
 
-const port = Number(process.env.PORT ?? 2567);
-const server = createTriadServer();
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const clientDistDir = path.resolve(currentDir, '../../client/dist');
+
+const port = Number(process.env.PORT ?? 3000);
+const host = process.env.HOST ?? '0.0.0.0';
+const server = createTriadServer({ clientDistDir });
 
 server
-  .listen(port)
+  .listen(port, host)
   .then(({ httpUrl, wsUrl }) => {
     console.log(`[triad-front/server] Listening on ${httpUrl} (WS: ${wsUrl})`);
   })

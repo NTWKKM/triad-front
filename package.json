@@ -1,15 +1,27 @@
 {
-  "name": "triad-front",
+  "name": "salt-and-signal",
   "private": true,
-  "version": "0.1.0",
-  "description": "Triad Front — Three-Tribe 2D Auto Battle (TypeScript + Phaser 3 + Colyseus)",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Salt & Signal — Perfect-Information Maritime Puzzle Tactics",
   "scripts": {
-    "dev": "pnpm --filter @triad-front/client dev",
-    "dev:server": "pnpm --filter @triad-front/server dev",
-    "build": "pnpm --filter @triad-front/shared build && pnpm --filter @triad-front/server build && pnpm --filter @triad-front/client build",
-    "test": "pnpm --filter @triad-front/shared test && pnpm --filter @triad-front/server test",
-    "typecheck": "pnpm --filter @triad-front/shared typecheck && pnpm --filter @triad-front/server typecheck && pnpm --filter @triad-front/client typecheck",
-    "sim:balance": "pnpm --filter @triad-front/shared build && node scripts/balance-sim.mjs"
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "lint": "tsc --noEmit",
+    "test": "npx --yes tsx --test src/core/core.test.ts"
   },
-  "packageManager": "pnpm@11.5.0"
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
 }

@@ -396,6 +396,25 @@ function parseSimCommand(raw: unknown): SimCommand | null {
         return { type: 'choose_power_card', side, cardId: obj.cardId.trim() };
       }
       return null;
+    case 'reroll_power_card':
+      return { type: 'reroll_power_card', side };
+    case 'forge_relic':
+      return { type: 'forge_relic', side };
+    case 'choose_relic':
+      if (typeof obj.relicId === 'string' && obj.relicId.trim().length > 0) {
+        return { type: 'choose_relic', side, relicId: obj.relicId.trim() };
+      }
+      return null;
+    case 'equip_relic':
+      if (
+        typeof obj.buildingId === 'number' &&
+        Number.isInteger(obj.buildingId) &&
+        typeof obj.relicId === 'string' &&
+        obj.relicId.trim().length > 0
+      ) {
+        return { type: 'equip_relic', side, buildingId: obj.buildingId, relicId: obj.relicId.trim() };
+      }
+      return null;
     case 'cast_ultimate':
       return { type: 'cast_ultimate', side };
     default:

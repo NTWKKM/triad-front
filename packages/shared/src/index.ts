@@ -5,6 +5,7 @@ export * from './combat.js';
 export * from './economy.js';
 export * from './endless.js';
 export * from './wow.js';
+export * from './tft.js';
 export * from './simulation.js';
 export * from './bot.js';
 export * from './balance.js';

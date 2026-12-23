@@ -19,10 +19,8 @@ const PLAYER_ID_KEY = 'triad-front:playerId';
 const NICKNAME_KEY = 'triad-front:nickname';
 const COSMETIC_KEY = 'triad-front:cosmetic';
 const REPLAYS_KEY = 'triad-front:replays';
-const ENDLESS_SCORES_KEY = 'triad-front:endlessScores';
 const SERVER_URL_KEY = 'triad-front:serverUrl';
 const MAX_LOCAL_REPLAYS = 15;
-const MAX_LOCAL_ENDLESS_SCORES = 50;
 
 export function getServerHttpUrl(): string {
   try {
@@ -42,7 +40,10 @@ export function getServerHttpUrl(): string {
   }
   const envUrl = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
   if (envUrl) return envUrl.replace(/\/+$/, '');
-  return 'http://127.0.0.1:2567';
+  if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
+  return 'http://127.0.0.1:3000';
 }
 
 export function saveServerHttpUrl(raw: string): string {
@@ -240,69 +241,11 @@ export async function fetchPvpLeaderboard(limit = 25): Promise<PvpLeaderboardEnt
   return data.entries ?? [];
 }
 
-export function loadLocalEndlessScores(limit = 25): EndlessLeaderboardEntry[] {
-  try {
-    const raw = localStorage.getItem(ENDLESS_SCORES_KEY);
-    if (!raw) return [];
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    const valid: EndlessLeaderboardEntry[] = [];
-    for (const item of arr) {
-      if (
-        item &&
-        typeof item === 'object' &&
-        typeof item.id === 'number' &&
-        typeof item.playerId === 'string' &&
-        typeof item.nickname === 'string' &&
-        (item.race === 'human' || item.race === 'swarm' || item.race === 'mech') &&
-        typeof item.wavesCleared === 'number' &&
-        typeof item.score === 'number' &&
-        typeof item.survivalSeconds === 'number' &&
-        typeof item.createdAt === 'string'
-      ) {
-        valid.push(item as EndlessLeaderboardEntry);
-      }
-    }
-    valid.sort((a, b) => b.score - a.score || b.wavesCleared - a.wavesCleared);
-    return valid.slice(0, limit);
-  } catch {
-    return [];
-  }
-}
-
-export function saveLocalEndlessScore(payload: SubmitEndlessScorePayload): void {
-  try {
-    const existing = loadLocalEndlessScores(MAX_LOCAL_ENDLESS_SCORES);
-    const entry: EndlessLeaderboardEntry = {
-      id: Date.now(),
-      playerId: payload.playerId,
-      nickname: payload.nickname,
-      race: payload.race,
-      wavesCleared: payload.wavesCleared,
-      score: payload.score,
-      survivalSeconds: payload.survivalSeconds,
-      createdAt: new Date().toISOString(),
-    };
-    const next = [entry, ...existing]
-      .sort((a, b) => b.score - a.score || b.wavesCleared - a.wavesCleared)
-      .slice(0, MAX_LOCAL_ENDLESS_SCORES);
-    localStorage.setItem(ENDLESS_SCORES_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 export async function fetchEndlessLeaderboard(limit = 25): Promise<EndlessLeaderboardEntry[]> {
-  try {
-    const res = await fetch(`${getServerHttpUrl()}/api/leaderboard/endless?limit=${limit}`);
-    if (res.ok) {
-      const data = (await res.json()) as { entries?: EndlessLeaderboardEntry[] };
-      return data.entries ?? [];
-    }
-  } catch {
-    // Fall back to localStorage when offline or playing on GitHub Pages
-  }
-  return loadLocalEndlessScores(limit);
+  const res = await fetch(`${getServerHttpUrl()}/api/leaderboard/endless?limit=${limit}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { entries?: EndlessLeaderboardEntry[] };
+  return data.entries ?? [];
 }
 
 export async function fetchLiveRooms(): Promise<LiveRoomSummary[]> {
@@ -327,7 +270,6 @@ export async function fetchServerReplayById(id: string): Promise<ReplayLog | nul
 }
 
 export async function submitEndlessScore(payload: SubmitEndlessScorePayload): Promise<boolean> {
-  saveLocalEndlessScore(payload);
   try {
     const res = await fetch(`${getServerHttpUrl()}/api/endless/score`, {
       method: 'POST',
@@ -336,6 +278,6 @@ export async function submitEndlessScore(payload: SubmitEndlessScorePayload): Pr
     });
     return res.ok;
   } catch {
-    return true;
+    return false;
   }
 }

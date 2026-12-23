@@ -301,6 +301,7 @@ export function stepPowerCards(
           offerIndex,
           choices,
           remainingSeconds: expiresIn,
+          rerollsRemaining: state.tftEnabled ? 1 : 0,
         };
         if (state.mode === 'endless' && side === 'left') {
           state.powerCardPaused = true;

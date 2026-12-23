@@ -39,6 +39,6 @@ auto-wars-game/
    - `db.ts` + `elo.ts` persist PvP Elo ratings (K=32, initial 1000, floor 100), match history, deterministic replay logs (`replays` table), and Endless survival high scores via Node 24's built-in `node:sqlite` (`DatabaseSync`).
    - `app.ts` exposes Express REST endpoints (`GET /api/health`, `GET /api/leaderboard/pvp`, `GET /api/leaderboard/endless`, `POST /api/endless/score`, `GET /api/replays`, `GET /api/replays/:id`, `GET /api/rooms/live`) alongside the Colyseus `WebSocketTransport` server.
 
-4. **Production Deployment (`.github/workflows/deploy-pages.yml`, `Dockerfile`, `render.yaml`)**:
-   - **Client**: Deployed as a static build to GitHub Pages from `packages/client/dist` via `.github/workflows/deploy-pages.yml`, with `localStorage` persistence for player profile, cosmetics, audio settings, and local replays.
-   - **Server (Optional)**: Multi-stage Node 24 `Dockerfile` + `render.yaml` blueprint for optional WebSocket PvP container hosting (runtime `VITE_SERVER_URL` / `?server=` configuration).
+4. **Production Deployment (`firebase.json`, `Dockerfile`, `render.yaml`, `.github/workflows/deploy-pages.yml`)**:
+   - **Client**: Deployed to Firebase Hosting (`triad-front-game-2026`, Spark Free Plan) from `packages/client/dist`, with optional GitHub Pages workflow mirror.
+   - **Server**: Multi-stage Node 24 `Dockerfile` + `render.yaml` blueprint for free-tier WebSocket container hosting (since Firebase Spark and GitHub Pages are static-only hosts).

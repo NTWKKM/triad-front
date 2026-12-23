@@ -1,10 +1,18 @@
 import {
   COSMETIC_THEME_LIST,
   DEFAULT_GAME_CONFIG,
+  TFT_MAX_RELICS_PER_BUILDING,
+  TFT_RELIC_FORGE_COST,
+  TRAIT_CONFIGS,
   calculateIncome,
+  calculateInterestBonus,
+  getActiveTraits,
   getBuildingCost,
+  getLv3UpgradeCost,
   getMineCount,
+  getPlayerTraitBonuses,
   getPowerCardById,
+  getRelicById,
   getSellRefund,
   getSideUnitCount,
   parseReplayLog,
@@ -20,6 +28,7 @@ import {
   type ReplayLog,
 } from '@triad-front/shared';
 import { audioManager } from '../audio/AudioManager.js';
+import { MILESTONES, loadMetaProgress } from '../net/metaProgress.js';
 import {
   deleteLocalReplay,
   downloadReplayJson,
@@ -183,7 +192,26 @@ export class HudOverlay {
   private powerCardOverlay!: HTMLElement;
   private powerCardSub!: HTMLElement;
   private powerCardGrid!: HTMLElement;
+  private btnPowerCardReroll!: HTMLButtonElement;
   private lastOfferKey = '';
+
+  private synergyPanelEl!: HTMLElement;
+  private synergyListEl!: HTMLElement;
+  private lastSynergyKey = '';
+
+  private relicForgeBtn!: HTMLButtonElement;
+  private relicInvBar!: HTMLElement;
+  private relicOfferOverlay!: HTMLElement;
+  private relicOfferGrid!: HTMLElement;
+  private lastRelicOfferKey = '';
+  private selectedRelicId: string | null = null;
+  private lastRelicInvKey = '';
+
+  private progressOverlay!: HTMLElement;
+  private progressBody!: HTMLElement;
+
+  private btnSpeed!: HTMLButtonElement;
+  private selectedTftMode = true;
 
   private selectedBuildingId: number | null = null;
   private lastSlotsKey = '';
@@ -256,6 +284,11 @@ export class HudOverlay {
         <span id="event-banner-sub" class="event-banner-sub">Starts in 15s</span>
       </div>
 
+      <aside id="synergy-panel" class="synergy-panel hidden" aria-label="Active army traits">
+        <div class="synergy-header">Traits</div>
+        <div id="synergy-list" class="synergy-list"></div>
+      </aside>
+
       <div class="hud-bottom">
         <div class="hud-card econ-bar">
           <div class="econ-left">
@@ -320,15 +353,16 @@ export class HudOverlay {
 
         <div class="hud-card slots-panel">
           <div id="slot-action-bar" class="slot-action-bar hidden">
-            <span id="slot-action-title" class="slot-action-title">Barracks Lv1</span>
-            <button id="btn-slot-upgrade" class="btn btn-xs btn-upgrade" type="button">Upgrade Lv2</button>
+            <span id="slot-action-title" class="slot-action-title">Barracks ★</span>
+            <button id="btn-slot-upgrade" class="btn btn-xs btn-upgrade" type="button">Upgrade ★★</button>
             <button id="btn-slot-sell" class="btn btn-xs btn-sell" type="button">Sell</button>
             <button id="btn-slot-close" class="btn btn-xs" type="button" aria-label="Close slot actions">×</button>
           </div>
           <div class="slots-header">
-            <span>Build slots (click to upgrade or sell)</span>
-            <span id="slots-count">0 / 8</span>
+            <span class="slots-header-title">Slots · <strong id="slots-count">0 / 8</strong></span>
+            <button id="btn-forge-relic" class="btn btn-xs btn-relic-forge" type="button" title="Forge a Relic Anvil">Relic ${TFT_RELIC_FORGE_COST}g</button>
           </div>
+          <div id="relic-inv-bar" class="relic-inv-bar hidden"></div>
           <div id="slots-grid" class="slots-grid"></div>
         </div>
 
@@ -390,7 +424,9 @@ export class HudOverlay {
             </div>
           </div>
           <button id="btn-races" class="btn btn-sm" type="button">Setup</button>
+          <button id="btn-progress" class="btn btn-sm" type="button">Progress</button>
           <button id="btn-leaderboard" class="btn btn-sm" type="button">Ranks</button>
+          <button id="btn-speed" class="btn btn-sm" type="button" title="Toggle battle speed (R)">1×</button>
           <button id="btn-sparring" class="btn btn-sm active" type="button">AI: ON</button>
           <button id="btn-pause" class="btn btn-sm" type="button">Pause</button>
           <button id="btn-restart" class="btn btn-sm" type="button">Restart</button>
@@ -402,6 +438,7 @@ export class HudOverlay {
           <div class="race-modal-header">
             <div class="race-modal-title">Triad Front: Match Setup</div>
             <div class="header-actions-group">
+              <button id="btn-open-progress" class="btn btn-sm" type="button">Progress</button>
               <button id="btn-open-replays" class="btn btn-sm" type="button">Replays</button>
               <button id="btn-open-spectate" class="btn btn-sm" type="button">Spectate</button>
               <button id="btn-open-leaderboard" class="btn btn-sm" type="button">Leaderboard</button>
@@ -463,7 +500,18 @@ export class HudOverlay {
               ).join('')}
             </div>
           </div>
-          <button id="btn-start-match" class="btn btn-start" type="button">Start Battle</button>
+          <div class="cosmetic-picker ruleset-row">
+            <span class="identity-label">Ruleset</span>
+            <div class="cosmetic-list">
+              <button type="button" class="cosmetic-btn ruleset-btn selected" data-ruleset="tft">
+                <span>Tactics (Traits · Relics · Interest · 3★)</span>
+              </button>
+              <button type="button" class="cosmetic-btn ruleset-btn" data-ruleset="classic">
+                <span>Classic Balanced</span>
+              </button>
+            </div>
+          </div>
+          <button id="btn-start-match" class="btn btn-start" type="button" data-start="true">Start Battle</button>
         </div>
       </div>
 
@@ -523,9 +571,32 @@ export class HudOverlay {
 
       <div id="power-card-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Power card draft">
         <div class="power-card-modal">
-          <div class="power-card-title">Power Card Draft</div>
-          <div id="power-card-sub" class="power-card-sub">Choose 1 upgrade</div>
+          <div class="power-card-header-row">
+            <div>
+              <div class="power-card-title">Augment Draft</div>
+              <div id="power-card-sub" class="power-card-sub">Choose 1 upgrade</div>
+            </div>
+            <button id="btn-power-card-reroll" class="btn btn-sm btn-reroll" type="button">Reroll (D)</button>
+          </div>
           <div id="power-card-grid" class="power-card-grid"></div>
+        </div>
+      </div>
+
+      <div id="relic-offer-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Relic anvil">
+        <div class="power-card-modal relic-modal">
+          <div class="power-card-title">Relic Anvil</div>
+          <div class="power-card-sub">Choose 1 Relic to add to your tray. Click a Relic and then a spawner slot to equip.</div>
+          <div id="relic-offer-grid" class="power-card-grid"></div>
+        </div>
+      </div>
+
+      <div id="progress-overlay" class="banner-overlay hidden" role="dialog" aria-modal="true" aria-label="Tactician progress">
+        <div class="leaderboard-modal">
+          <div class="leaderboard-header">
+            <div class="race-modal-title">Tactician Progress</div>
+            <button id="btn-progress-close" type="button" class="btn btn-sm">Close</button>
+          </div>
+          <div id="progress-body" class="leaderboard-body"></div>
         </div>
       </div>
 
@@ -639,6 +710,19 @@ export class HudOverlay {
     this.powerCardOverlay = this.q('#power-card-overlay');
     this.powerCardSub = this.q('#power-card-sub');
     this.powerCardGrid = this.q('#power-card-grid');
+    this.btnPowerCardReroll = this.q('#btn-power-card-reroll') as HTMLButtonElement;
+
+    this.synergyPanelEl = this.q('#synergy-panel');
+    this.synergyListEl = this.q('#synergy-list');
+
+    this.relicForgeBtn = this.q('#btn-forge-relic') as HTMLButtonElement;
+    this.relicInvBar = this.q('#relic-inv-bar');
+    this.relicOfferOverlay = this.q('#relic-offer-overlay');
+    this.relicOfferGrid = this.q('#relic-offer-grid');
+
+    this.progressOverlay = this.q('#progress-overlay');
+    this.progressBody = this.q('#progress-body');
+    this.btnSpeed = this.q('#btn-speed') as HTMLButtonElement;
 
     const identity = getOrCreatePlayerIdentity();
     this.inputNickname.value = identity.nickname;
@@ -709,7 +793,7 @@ export class HudOverlay {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('.cosmetic-btn').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('.cosmetic-btn:not(.ruleset-btn)').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.cosmeticId as CosmeticThemeId | undefined;
         if (!id) return;
@@ -719,12 +803,47 @@ export class HudOverlay {
       });
     });
 
+    this.root.querySelectorAll<HTMLButtonElement>('.ruleset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedTftMode = btn.dataset.ruleset !== 'classic';
+        this.root.querySelectorAll<HTMLButtonElement>('.ruleset-btn').forEach((b) => {
+          b.classList.toggle('selected', b === btn);
+        });
+      });
+    });
+
+    this.relicForgeBtn.addEventListener('click', () => {
+      audioManager.unlock();
+      const ok = this.scene.issueForgeRelic(this.scene.localSide);
+      if (ok) audioManager.playSfx('build');
+    });
+
+    this.btnPowerCardReroll.addEventListener('click', () => {
+      audioManager.unlock();
+      this.scene.issueRerollPowerCard(this.scene.localSide);
+    });
+
+    this.btnSpeed.addEventListener('click', () => {
+      this.scene.toggleGameSpeed();
+    });
+
+    const openProgress = () => {
+      this.renderProgressModal();
+      this.progressOverlay.classList.remove('hidden');
+    };
+    this.q('#btn-open-progress').addEventListener('click', openProgress);
+    this.q('#btn-progress').addEventListener('click', openProgress);
+    this.q('#btn-progress-close').addEventListener('click', () => {
+      this.progressOverlay.classList.add('hidden');
+    });
+
     this.inputServerUrl.addEventListener('change', () => {
       this.inputServerUrl.value = saveServerHttpUrl(this.inputServerUrl.value);
     });
 
     this.btnStartMatch.addEventListener('click', () => {
       this.selectedBuildingId = null;
+      this.selectedRelicId = null;
       const savedName = savePlayerNickname(this.inputNickname.value);
       this.inputNickname.value = savedName;
       this.inputServerUrl.value = saveServerHttpUrl(this.inputServerUrl.value);
@@ -745,10 +864,66 @@ export class HudOverlay {
           this.selectedMode === 'endless' ? 'endless' : 'skirmish',
           this.selectedLeftRace,
           this.selectedRightRace,
-          this.selectedCosmetic
+          this.selectedCosmetic,
+          this.selectedTftMode
         );
       }
     });
+
+    // Keyboard shortcuts for crisp modern play
+    window.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (!this.raceOverlay.classList.contains('hidden')) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          this.btnStartMatch.click();
+        }
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      const buildHotkeys: Record<string, BuildingType> = {
+        '1': 'melee',
+        '2': 'ranged',
+        '3': 'tank',
+        '4': 'siege',
+        '5': 'tower',
+        '6': 'special',
+        '7': 'mine',
+      };
+      if (buildHotkeys[key]) {
+        audioManager.unlock();
+        if (this.scene.issueBuild(this.scene.localSide, buildHotkeys[key])) {
+          audioManager.playSfx('build');
+        }
+      } else if (key === 't') {
+        audioManager.unlock();
+        if (this.scene.issueUpgradeTech(this.scene.localSide)) {
+          audioManager.playSfx('upgrade');
+        }
+      } else if (key === 'u') {
+        audioManager.unlock();
+        this.scene.issueCastUltimate(this.scene.localSide);
+      } else if (key === 'r') {
+        this.scene.toggleGameSpeed();
+      } else if (key === 'd') {
+        if (!this.powerCardOverlay.classList.contains('hidden')) {
+          this.scene.issueRerollPowerCard(this.scene.localSide);
+        }
+      } else if (key === ' ' || key === 'p') {
+        if (this.scene.clientMode === 'skirmish' || this.scene.clientMode === 'endless') {
+          e.preventDefault();
+          this.scene.togglePause();
+        }
+      }
+    });
+
+    // Auto-start straight into Tactics battle when ?autostart=1
+    if (new URLSearchParams(window.location.search).get('autostart') === '1') {
+      this.raceOverlay.classList.add('hidden');
+    }
 
     // Replay & Spectator controls
     this.btnReplayPlay.addEventListener('click', () => this.scene.toggleReplayPause());
@@ -1134,7 +1309,7 @@ export class HudOverlay {
         const rows: EndlessLeaderboardEntry[] = await fetchEndlessLeaderboard(25);
         if (rows.length === 0) {
           this.leaderboardBody.innerHTML =
-            '<div class="lb-empty">No Endless scores recorded yet. Finish an Endless run to record your score!</div>';
+            '<div class="lb-empty">No Endless scores recorded yet. Finish an Endless run while the server is running!</div>';
           return;
         }
         this.leaderboardBody.innerHTML = `
@@ -1403,8 +1578,12 @@ export class HudOverlay {
       DEFAULT_GAME_CONFIG
     );
 
+    const interest = state.tftEnabled ? calculateInterestBonus(me.gold) : 0;
+    const traitIncomeBonus = state.tftEnabled ? getPlayerTraitBonuses(me).incomeBonus : 0;
+    const displayIncome = Math.round((projected.amount + interest) * (1 + traitIncomeBonus));
+    const interestTag = state.tftEnabled && interest > 0 ? ` <span class="interest-tag">+${interest} INT</span>` : '';
     this.goldValue.textContent = `${me.gold}g`;
-    this.incomeSub.innerHTML = `+${projected.amount}g / 5s (${Math.ceil(state.incomeTimer)}s)${
+    this.incomeSub.innerHTML = `+${displayIncome}g / 5s (${Math.ceil(state.incomeTimer)}s)${interestTag}${
       projected.comebackActive ? '<span class="comeback-badge">COMEBACK x1.2</span>' : ''
     }`;
 
@@ -1452,11 +1631,24 @@ export class HudOverlay {
     }
 
     this.slotsCountLabel.textContent = `${me.buildings.length} / ${me.maxSlots}`;
+    this.relicForgeBtn.classList.toggle('hidden', !state.tftEnabled);
+    this.relicForgeBtn.disabled =
+      !state.tftEnabled ||
+      me.gold < TFT_RELIC_FORGE_COST ||
+      Boolean(me.pendingRelicOffer) ||
+      state.winner !== null;
+    this.renderSynergyPanel(state);
+    this.renderRelicInventory(state);
     this.renderSlots(state);
     this.syncSlotActionBar(state);
     this.syncUltimateButton(state);
     this.syncEventBanner(state);
     this.syncPowerCardModal(state);
+    this.syncRelicOfferModal(state);
+
+    this.btnSpeed.textContent = `${this.scene.gameSpeed}×`;
+    this.btnSpeed.classList.toggle('active', this.scene.gameSpeed === 2);
+    this.btnSpeed.disabled = isPvp || isSpectate || isReplay;
 
     if (isPvp) {
       this.btnSparring.textContent = `PvP (${mySide})`;
@@ -1532,8 +1724,8 @@ export class HudOverlay {
 
   private renderSlots(state: GameState): void {
     const me = state.players[this.scene.localSide];
-    const key = `${this.scene.localSide}|${me.maxSlots}|${this.selectedBuildingId ?? ''}|${me.buildings
-      .map((b) => `${b.slotIndex}:${b.id}:${b.type}:${b.level}`)
+    const key = `${this.scene.localSide}|${me.maxSlots}|${this.selectedBuildingId ?? ''}|${this.selectedRelicId ?? ''}|${me.buildings
+      .map((b) => `${b.slotIndex}:${b.id}:${b.type}:${b.level}:${(b.relics ?? []).join('.')}`)
       .join(',')}`;
     if (key === this.lastSlotsKey) return;
     this.lastSlotsKey = key;
@@ -1548,18 +1740,46 @@ export class HudOverlay {
       btn.className = 'slot-btn';
 
       if (b) {
+        const bCfg = DEFAULT_GAME_CONFIG.buildings[b.type];
         btn.classList.add('filled');
         if (b.type === 'mine') btn.classList.add('mine');
         if (b.type === 'tower') btn.classList.add('tower');
         if (b.level === 2) btn.classList.add('lv2');
+        if (b.level === 3) btn.classList.add('lv3');
         if (b.id === this.selectedBuildingId) btn.classList.add('selected');
+        if (
+          this.selectedRelicId &&
+          bCfg.kind === 'spawner' &&
+          (b.relics ?? []).length < TFT_MAX_RELICS_PER_BUILDING
+        ) {
+          btn.classList.add('relic-target');
+        }
 
         const label = SHORT_LABEL[b.type];
-        const lvTag = DEFAULT_GAME_CONFIG.buildings[b.type].canUpgradeLv2
-          ? `<span class="slot-lv">L${b.level}</span>`
+        const starTag = bCfg.canUpgradeLv2
+          ? `<span class="slot-lv">${'★'.repeat(b.level)}</span>`
           : '';
-        btn.innerHTML = `<span>${label}</span>${lvTag}`;
+        const relicDots =
+          b.relics && b.relics.length > 0
+            ? `<span class="slot-relics">${b.relics
+                .map((rid) => {
+                  const rc = getRelicById(rid);
+                  return `<span class="slot-relic-dot" style="background:${rc?.colorCss ?? '#fbbf24'}" title="${rc?.name ?? rid}"></span>`;
+                })
+                .join('')}</span>`
+            : '';
+        btn.innerHTML = `<span>${label}</span>${starTag}${relicDots}`;
         btn.addEventListener('click', () => {
+          if (this.selectedRelicId && bCfg.kind === 'spawner') {
+            const ok = this.scene.issueEquipRelic(this.scene.localSide, b.id, this.selectedRelicId);
+            if (ok) {
+              this.selectedRelicId = null;
+              this.lastSlotsKey = '';
+              this.lastRelicInvKey = '';
+              audioManager.playSfx('upgrade');
+              return;
+            }
+          }
           this.selectedBuildingId = this.selectedBuildingId === b.id ? null : b.id;
           this.lastSlotsKey = '';
           this.sync(this.scene.state, this.scene.sparringEnabled);
@@ -1570,6 +1790,154 @@ export class HudOverlay {
 
       this.slotsGrid.appendChild(btn);
     }
+  }
+
+  private renderSynergyPanel(state: GameState): void {
+    const show = Boolean(state.tftEnabled) && this.scene.clientMode !== 'replay';
+    this.synergyPanelEl.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const me = state.players[this.scene.localSide];
+    const traits = getActiveTraits(me);
+    const key = traits.map((t) => `${t.id}:${t.count}:${t.tier}`).join('|');
+    if (key === this.lastSynergyKey) return;
+    this.lastSynergyKey = key;
+
+    const sorted = [...traits].sort((a, b) => {
+      const rank = { gold: 3, silver: 2, bronze: 1, none: 0 };
+      if (rank[b.tier] !== rank[a.tier]) return rank[b.tier] - rank[a.tier];
+      return b.count - a.count;
+    });
+
+    this.synergyListEl.innerHTML = '';
+    for (const t of sorted) {
+      const cfg = TRAIT_CONFIGS.find((c) => c.id === t.id);
+      const thresholdsText = t.thresholds.join(' / ');
+      const titleTip = `${t.name}: ${t.description} (${thresholdsText})${
+        t.activeLabel ? ` — Active: ${t.activeLabel}` : ''
+      }`;
+      const row = document.createElement('div');
+      row.className = `synergy-row tier-${t.tier}`;
+      row.title = titleTip;
+      row.innerHTML = `
+        <span class="synergy-diamond" aria-hidden="true">${t.count}</span>
+        <div class="synergy-copy">
+          <div class="synergy-name">${t.name}</div>
+          <div class="synergy-steps">${t.tier === 'none' ? thresholdsText : t.activeLabel}</div>
+        </div>
+      `;
+      if (cfg && t.count === 0 && sorted.some((s) => s.count > 0)) {
+        row.classList.add('dimmed');
+      }
+      this.synergyListEl.appendChild(row);
+    }
+  }
+
+  private renderRelicInventory(state: GameState): void {
+    const me = state.players[this.scene.localSide];
+    const inv = me.relicInventory ?? [];
+    const show = Boolean(state.tftEnabled) && inv.length > 0;
+    this.relicInvBar.classList.toggle('hidden', !show);
+    if (!show) {
+      this.selectedRelicId = null;
+      this.lastRelicInvKey = '';
+      return;
+    }
+
+    const key = `${this.selectedRelicId ?? ''}|${inv.join(',')}`;
+    if (key === this.lastRelicInvKey) return;
+    this.lastRelicInvKey = key;
+
+    this.relicInvBar.innerHTML = `<span class="relic-inv-label">${
+      this.selectedRelicId ? 'Click a spawner:' : 'Relics:'
+    }</span>`;
+    inv.forEach((rid, idx) => {
+      const rc = getRelicById(rid);
+      if (!rc) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `relic-chip${this.selectedRelicId === rid && idx === inv.indexOf(rid) ? ' selected' : ''}`;
+      btn.title = `${rc.name}: ${rc.description}`;
+      btn.innerHTML = `<span class="slot-relic-dot" style="background:${rc.colorCss}"></span><span>${rc.shortCode}</span>`;
+      btn.addEventListener('click', () => {
+        if (this.selectedBuildingId !== null) {
+          const ok = this.scene.issueEquipRelic(this.scene.localSide, this.selectedBuildingId, rid);
+          if (ok) {
+            this.selectedRelicId = null;
+            this.lastSlotsKey = '';
+            this.lastRelicInvKey = '';
+            audioManager.playSfx('upgrade');
+            return;
+          }
+        }
+        this.selectedRelicId = this.selectedRelicId === rid ? null : rid;
+        this.lastRelicInvKey = '';
+        this.lastSlotsKey = '';
+        this.sync(this.scene.state, this.scene.sparringEnabled);
+      });
+      this.relicInvBar.appendChild(btn);
+    });
+  }
+
+  private syncRelicOfferModal(state: GameState): void {
+    if (this.scene.clientMode === 'spectate' || this.scene.clientMode === 'replay') {
+      this.relicOfferOverlay.classList.add('hidden');
+      return;
+    }
+    const mySide = this.scene.localSide;
+    const offer = state.players[mySide].pendingRelicOffer;
+    if (!offer || state.winner !== null || state.players[mySide].pendingPowerCardOffer) {
+      this.relicOfferOverlay.classList.add('hidden');
+      this.lastRelicOfferKey = '';
+      return;
+    }
+    this.relicOfferOverlay.classList.remove('hidden');
+    const key = `${mySide}|${offer.choices.join(',')}`;
+    if (key === this.lastRelicOfferKey) return;
+    this.lastRelicOfferKey = key;
+
+    this.relicOfferGrid.innerHTML = '';
+    for (const rid of offer.choices) {
+      const rc = getRelicById(rid);
+      if (!rc) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `power-card-btn tier-${rc.tier}`;
+      btn.innerHTML = `
+        <span class="power-card-tier" style="color:${rc.colorCss}">${rc.tier.toUpperCase()} RELIC</span>
+        <span class="power-card-name">${rc.name}</span>
+        <span class="power-card-desc">${rc.description}</span>
+      `;
+      btn.addEventListener('click', () => {
+        this.scene.issueChooseRelic(mySide, rc.id);
+        this.lastRelicInvKey = '';
+      });
+      this.relicOfferGrid.appendChild(btn);
+    }
+  }
+
+  private renderProgressModal(): void {
+    const p = loadMetaProgress();
+    const milestonesHtml = MILESTONES.map((m) => {
+      const done = p.unlockedMilestones.includes(m.id);
+      return `
+        <div class="milestone-row${done ? ' done' : ''}">
+          <div class="milestone-title">${done ? '✓ ' : ''}${m.title}</div>
+          <div class="milestone-desc">${m.description}</div>
+        </div>
+      `;
+    }).join('');
+    this.progressBody.innerHTML = `
+      <div class="progress-stats-grid">
+        <div class="progress-stat"><span class="progress-num">${p.matchesPlayed}</span><span class="progress-lbl">Matches</span></div>
+        <div class="progress-stat"><span class="progress-num">${p.wins}</span><span class="progress-lbl">Wins</span></div>
+        <div class="progress-stat"><span class="progress-num">${p.bestWinStreak}</span><span class="progress-lbl">Best Streak</span></div>
+        <div class="progress-stat"><span class="progress-num">${p.bestEndlessWave}</span><span class="progress-lbl">Best Wave</span></div>
+        <div class="progress-stat"><span class="progress-num">${p.discoveredTraits.length} / 5</span><span class="progress-lbl">Traits</span></div>
+        <div class="progress-stat"><span class="progress-num">${p.discoveredRelics.length} / 8</span><span class="progress-lbl">Relics</span></div>
+      </div>
+      <div class="milestone-list">${milestonesHtml}</div>
+    `;
   }
 
   private syncSlotActionBar(state: GameState): void {
@@ -1589,20 +1957,27 @@ export class HudOverlay {
         : bCfg.name;
 
     this.slotActionBar.classList.remove('hidden');
-    this.slotActionTitle.textContent = `${displayName}${bCfg.canUpgradeLv2 ? ` Lv${selected.level}` : ''}`;
+    this.slotActionTitle.textContent = `${displayName}${bCfg.canUpgradeLv2 ? ` ${'★'.repeat(selected.level)}` : ''}`;
     this.btnSlotSell.textContent = `Sell +${refund}g`;
     this.btnSlotSell.disabled = state.winner !== null;
 
     if (!bCfg.canUpgradeLv2) {
       this.btnSlotUpgrade.classList.add('hidden');
-    } else if (selected.level >= 2) {
+    } else if (selected.level >= 3 || (selected.level >= 2 && !state.tftEnabled)) {
       this.btnSlotUpgrade.classList.remove('hidden');
-      this.btnSlotUpgrade.textContent = 'Lv2 MAX';
+      this.btnSlotUpgrade.textContent = selected.level >= 3 ? '★★★ MAX' : '★★ MAX';
       this.btnSlotUpgrade.disabled = true;
+    } else if (selected.level === 2 && state.tftEnabled) {
+      const cost3 = getLv3UpgradeCost(bCfg.cost);
+      this.btnSlotUpgrade.classList.remove('hidden');
+      this.btnSlotUpgrade.textContent =
+        me.techLevel < 3 ? `★★★ (Need T3, ${cost3}g)` : `Masterwork ★★★ (${cost3}g)`;
+      this.btnSlotUpgrade.disabled =
+        me.techLevel < 3 || me.gold < cost3 || state.winner !== null;
     } else {
       this.btnSlotUpgrade.classList.remove('hidden');
       this.btnSlotUpgrade.textContent =
-        me.techLevel < 2 ? `Lv2 (Need T2, ${bCfg.cost}g)` : `Upgrade Lv2 (${bCfg.cost}g)`;
+        me.techLevel < 2 ? `★★ (Need T2, ${bCfg.cost}g)` : `Upgrade ★★ (${bCfg.cost}g)`;
       this.btnSlotUpgrade.disabled =
         me.techLevel < 2 || me.gold < bCfg.cost || state.winner !== null;
     }
@@ -1624,7 +1999,7 @@ export class HudOverlay {
     this.btnUltimate.disabled = !ready;
 
     if (ready) {
-      this.ultSub.textContent = 'Cast ready';
+      this.ultSub.textContent = 'Cast ready (U)';
     } else if (me.techLevel < ultCfg.requiredTechLevel) {
       this.ultSub.textContent = `Need T3 (${pct}%)`;
     } else {
@@ -1664,10 +2039,15 @@ export class HudOverlay {
 
     this.powerCardOverlay.classList.remove('hidden');
     if (offer.remainingSeconds === null) {
-      this.powerCardSub.textContent = 'Simulation paused. Choose 1 power card.';
+      this.powerCardSub.textContent = 'Simulation paused. Choose 1 Augment.';
     } else {
-      this.powerCardSub.textContent = `Choose 1 power card (auto-pick in ${Math.ceil(Math.max(0, offer.remainingSeconds))}s)`;
+      this.powerCardSub.textContent = `Choose 1 Augment (auto-pick in ${Math.ceil(Math.max(0, offer.remainingSeconds))}s)`;
     }
+
+    const rerolls = offer.rerollsRemaining ?? 0;
+    this.btnPowerCardReroll.classList.toggle('hidden', !state.tftEnabled);
+    this.btnPowerCardReroll.disabled = rerolls <= 0;
+    this.btnPowerCardReroll.textContent = rerolls > 0 ? `Reroll (${rerolls}) [D]` : 'Rerolled';
 
     const offerKey = `${mySide}|${offer.offerIndex}|${offer.choices.join(',')}`;
     if (offerKey === this.lastOfferKey) return;
@@ -1680,8 +2060,9 @@ export class HudOverlay {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `power-card-btn tier-${card.tier}`;
+      const tierLabel = card.tier === 'epic' ? 'PRISMATIC' : card.tier === 'rare' ? 'GOLD' : 'SILVER';
       btn.innerHTML = `
-        <span class="power-card-tier">${card.tier.toUpperCase()}</span>
+        <span class="power-card-tier">${tierLabel}</span>
         <span class="power-card-name">${card.name}</span>
         <span class="power-card-desc">${card.description}</span>
       `;

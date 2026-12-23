@@ -311,6 +311,11 @@ export interface UnitState {
   awakened: boolean;
   isBoss: boolean;
   targetId: number | 'base' | null;
+  starLevel?: 1 | 2 | 3;
+  relics?: string[];
+  critChanceBonus?: number;
+  lifesteal?: number;
+  bountyBonus?: number;
 }
 
 export interface BuildingState {
@@ -318,9 +323,10 @@ export interface BuildingState {
   side: Side;
   type: BuildingType;
   slotIndex: number;
-  level: 1 | 2;
+  level: 1 | 2 | 3;
   investedGold: number;
   spawnTimer: number;
+  relics?: string[];
 }
 
 export interface TowerState {
@@ -351,6 +357,11 @@ export interface PowerCardOffer {
   offerIndex: number;
   choices: string[];
   remainingSeconds: number | null;
+  rerollsRemaining?: number;
+}
+
+export interface RelicOffer {
+  choices: string[];
 }
 
 export interface RecentDeathRecord {
@@ -385,6 +396,10 @@ export interface PlayerState {
   powerCards: string[];
   pendingPowerCardOffer: PowerCardOffer | null;
   recentDeaths: RecentDeathRecord[];
+  relicInventory?: string[];
+  pendingRelicOffer?: RelicOffer | null;
+  lastInterest?: number;
+  nextRelicDropAt?: number;
 }
 
 export interface CenterPointState {
@@ -434,6 +449,7 @@ export interface GameState {
   bossSpawnsFired: number;
   powerCardPaused: boolean;
   winner: Side | null;
+  tftEnabled?: boolean;
 }
 
 export type SimCommand =
@@ -442,6 +458,10 @@ export type SimCommand =
   | { type: 'upgrade_tech'; side: Side }
   | { type: 'upgrade_building'; side: Side; buildingId: number }
   | { type: 'choose_power_card'; side: Side; cardId: string }
+  | { type: 'reroll_power_card'; side: Side }
+  | { type: 'forge_relic'; side: Side }
+  | { type: 'choose_relic'; side: Side; relicId: string }
+  | { type: 'equip_relic'; side: Side; buildingId: number; relicId: string }
   | { type: 'cast_ultimate'; side: Side };
 
 export interface CommandResult {
@@ -500,6 +520,9 @@ export type SimEvent =
   | { type: 'meteor_strike'; x: number; y: number; radius: number; damage: number; hitCount: number }
   | { type: 'power_card_offered'; side: Side; choices: string[]; expiresIn: number | null }
   | { type: 'power_card_chosen'; side: Side; cardId: string; autoPicked: boolean }
+  | { type: 'relic_offered'; side: Side; choices: string[]; freeDrop: boolean }
+  | { type: 'relic_equipped'; side: Side; buildingId: number; relicId: string }
+  | { type: 'building_upgraded'; side: Side; buildingId: number; level: 2 | 3 }
   | { type: 'unit_awakened'; unitId: number; side: Side; unitType: UnitType; x: number; y: number }
   | { type: 'boss_spawned'; unitId: number; x: number; y: number; hp: number }
   | { type: 'boss_recruited'; unitId: number; side: Side; x: number; y: number }
@@ -570,6 +593,10 @@ export type ClientCommandPayload =
   | { type: 'upgrade_tech' }
   | { type: 'upgrade_building'; buildingId: number }
   | { type: 'choose_power_card'; cardId: string }
+  | { type: 'reroll_power_card' }
+  | { type: 'forge_relic' }
+  | { type: 'choose_relic'; relicId: string }
+  | { type: 'equip_relic'; buildingId: number; relicId: string }
   | { type: 'cast_ultimate' };
 
 export interface PvpJoinOptions {
