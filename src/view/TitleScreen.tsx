@@ -15,7 +15,7 @@ interface TitleScreenProps {
   onToggleLocale: () => void;
 }
 
-const TITLE_BG_SRC = '/src/assets/images/title_salt_signal_bg_1797992275032.jpg';
+const TITLE_BG_SRC = 'assets/images/title_salt_signal_bg_1797992275032.jpg';
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   locale,

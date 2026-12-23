@@ -28,6 +28,7 @@
   - Mirror symmetry (Left WR): Human **49.0%**, Swarm **52.0%**, Mech **44.7%**.
   - Pacing & Wow Factors: avg duration `107.6s → 163.7s` (p95 `396.4s`), Tech 2 reach `32% → 60.1%`, Tech 3 reach `2.0% → 7.5%`, Power Cards/side `0.18 → 0.53`, Mid Boss spawn/recruit `1.1% → 5.0%`, Ultimates cast `2.0% → 7.9%`, timeouts `3.3%`.
 
-## ADR-006: Deterministic Seed + Command-Log Replays & Split Free-Plan Deployment
-- **Decision**: Record matches as compact `ReplayLog` JSON payloads (`seed`, `mode`, races, cosmetics, tick-stamped `SimCommand[]`, `totalTicks`, `winner`, and 32-bit FNV-1a `finalChecksum`) rather than frame-by-frame snapshots. Deploy the Vite static client to Firebase Hosting on the Spark Free Plan (`triad-front-game-2026`), and package the Node 24 Colyseus + SQLite server as a `Dockerfile` + `render.yaml` blueprint for free-tier WebSocket hosting.
-- **Rationale**: Seed + command logs are tiny (a few KB per match), verify bit-exact determinism via `verifyReplayDeterminism`, support arbitrary timeline scrubbing, and persist cleanly in both `localStorage` and SQLite. Splitting static client hosting (Firebase Spark / GitHub Pages) from the stateful WebSocket server avoids requiring a paid Firebase Blaze upgrade while allowing runtime `VITE_SERVER_URL` / `?server=` configuration.
+## ADR-006: Browser-Local Persistence & Static GitHub Pages Deployment
+- **Decision**: Persist all run progress, career stats, and settings strictly in browser `localStorage` and deploy the Vite static bundle (`dist/`) directly to GitHub Pages.
+- **Rationale**: Zero backend or cloud-database dependency keeps deployment simple, offline-friendly, and free to host on GitHub Pages subpaths.
+

@@ -2,12 +2,10 @@ node_modules/
 dist/
 coverage/
 .vite/
-.firebase/
 .env
 .env.*
 *.db
 *.sqlite
 *.sqlite-*
-data/
 packages/server/data/
 .DS_Store
