@@ -12,6 +12,6 @@ export default defineConfig({
     allowedHosts: true,
   },
   build: {
-    target: 'ES2022',
+    target: 'es2022',
   },
 });
