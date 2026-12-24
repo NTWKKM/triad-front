@@ -187,19 +187,19 @@ export const SectorMap: React.FC<SectorMapProps> = ({
   return (
     <div className="w-full h-full flex flex-col bg-[#071320] text-[#eef4f8] overflow-hidden">
       {/* Top operation strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 bg-[#0b1b2c] border-b border-[#1f3954] shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 bg-[#0a1726] border-b-2 border-[#25425e] shrink-0 shadow-[0_4px_16px_rgba(0,0,0,0.45)]">
         <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={onBackToTitle}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#c5d7e8] hover:text-white bg-[#10263d] border border-[#254463] transition-colors cursor-pointer"
+            className="itb-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{t(locale, 'BTN_TO_TITLE')}</span>
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <h1 className="font-display text-2xl font-bold tracking-wide leading-none text-white flex items-center gap-2">
+              <h1 className="font-display text-2xl font-extrabold tracking-wide leading-none text-white flex items-center gap-2">
                 {isEndless && <InfinityIcon className="w-5 h-5 text-[#22d3ee]" />}
                 <span>
                   {isEndless
@@ -241,7 +241,9 @@ export const SectorMap: React.FC<SectorMapProps> = ({
         {/* Run metrics: Integrity + Cores + Shards + Career */}
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-[#9cb4c9] hidden xl:inline">{t(locale, 'HUD_INTEGRITY')}</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-[#9cb4c9] hidden xl:inline">
+              {t(locale, 'HUD_INTEGRITY')}
+            </span>
             <div className="flex items-center gap-1" aria-label={`Beacon Grid ${run.integrity} of ${run.maxIntegrity}`}>
               {Array.from({ length: visibleIntegrityBars }).map((_, idx) => {
                 const filledThreshold =
@@ -251,16 +253,14 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                 return (
                   <span
                     key={idx}
-                    className={`w-2.5 h-4 border ${
-                      idx < filledThreshold
-                        ? 'bg-[#f97316] border-[#fdba74]'
-                        : 'bg-[#091420] border-[#26415c]'
+                    className={`w-3 h-4.5 ${
+                      idx < filledThreshold ? 'itb-grid-cell-lit' : 'itb-grid-cell-empty'
                     }`}
                   />
                 );
               })}
             </div>
-            <span className="font-mono-tab text-sm font-bold text-[#fb923c]">
+            <span className="font-mono-tab text-sm font-bold text-[#fbbf24]">
               {run.integrity}/{run.maxIntegrity}
             </span>
           </div>
@@ -455,14 +455,14 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                       data-mission-id={mission.id}
                       disabled={disabled}
                       onClick={() => onSelectMission(mission)}
-                      className={`w-full text-left p-2.5 border transition-transform ${
+                      className={`w-full text-left p-2.5 border-2 transition-transform ${
                         mission.completed
-                          ? 'bg-[#0b232a]/90 border-[#14b8a6]/60 text-[#99f6e4] cursor-default'
+                          ? 'bg-[#0b232a]/92 border-[#14b8a6]/75 text-[#99f6e4] cursor-default'
                           : locked
-                          ? 'bg-[#0a1522]/85 border-[#1e3247] text-[#64748b] cursor-not-allowed'
+                          ? 'bg-[#091421]/88 border-[#1e3247] text-[#64748b] cursor-not-allowed'
                           : mission.isBoss
-                          ? 'bg-[#1a1324]/95 border-[#2dd4bf] hover:scale-[1.03] text-white cursor-pointer shadow-[0_8px_24px_rgba(20,184,166,0.28)]'
-                          : 'bg-[#0e2338]/95 border-[#f97316] hover:bg-[#15314d] hover:scale-[1.03] text-white cursor-pointer shadow-[0_8px_20px_rgba(0,0,0,0.45)]'
+                          ? 'bg-[#1a1324]/96 border-[#2dd4bf] hover:-translate-y-0.5 text-white cursor-pointer shadow-[0_5px_0_rgba(3,9,17,0.75)]'
+                          : 'bg-[#0e2236]/96 border-[#f59e0b] hover:bg-[#15314d] hover:-translate-y-0.5 text-white cursor-pointer shadow-[0_5px_0_rgba(3,9,17,0.75)]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -482,6 +482,11 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                         <span>+{mission.rewardCores} Core</span>
                         <span className="text-[#fde047]">+Remnant</span>
                       </div>
+                      {(mission.isBoss || run.difficulty !== 'NORMAL') && !mission.completed && (
+                        <div className="mt-1 text-[10px] font-mono-tab text-[#fca5a5]">
+                          {t(locale, 'MAP_MUTATOR_WARN')}
+                        </div>
+                      )}
                       {mission.isBoss && locked && (
                         <div className="mt-1 text-[10px] text-[#f59e0b]">
                           {locale === 'en'
@@ -596,6 +601,12 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                         </div>
                       )}
 
+                      {run.endlessWave >= 2 && (
+                        <div className="text-[10px] font-mono-tab text-[#fca5a5]">
+                          {t(locale, 'MAP_MUTATOR_WARN')}
+                        </div>
+                      )}
+
                       <div className="pt-2 border-t border-[#1e3954] flex items-center justify-between text-[11px] font-mono-tab">
                         <span className="text-[#5eead4]">+{mission.rewardCores} Cores</span>
                         <span className="text-[#fde047]">
@@ -624,14 +635,14 @@ export const SectorMap: React.FC<SectorMapProps> = ({
         {/* Right 5 cols: 3-Tab Squad Hangar, Trade Market & Ancient Remnants */}
         <div className="lg:col-span-5 bg-[#0a1828] p-4 overflow-y-auto space-y-3">
           <div className="flex items-center justify-between gap-2 border-b border-[#1c344d] pb-2.5">
-            <div className="flex items-center gap-1 bg-[#07121e] p-0.5 border border-[#1d3752] w-full">
+            <div className="flex items-center gap-1 bg-[#07121e] p-1 border-2 border-[#233e59] w-full">
               <button
                 type="button"
                 data-armory-tab="UPGRADES"
                 onClick={() => setArmoryTab('UPGRADES')}
-                className={`flex-1 py-1.5 text-xs font-semibold cursor-pointer ${
+                className={`flex-1 py-1.5 text-xs font-extrabold tracking-wide cursor-pointer transition-colors ${
                   armoryTab === 'UPGRADES'
-                    ? 'bg-[#f97316] text-[#07111e]'
+                    ? 'bg-[#f59e0b] text-[#07101b]'
                     : 'text-[#9cb4c9] hover:text-white'
                 }`}
               >
@@ -641,9 +652,9 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                 type="button"
                 data-armory-tab="MARKET"
                 onClick={() => setArmoryTab('MARKET')}
-                className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold cursor-pointer ${
+                className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-extrabold tracking-wide cursor-pointer transition-colors ${
                   armoryTab === 'MARKET'
-                    ? 'bg-[#2dd4bf] text-[#07111e]'
+                    ? 'bg-[#2dd4bf] text-[#07101b]'
                     : 'text-[#9cb4c9] hover:text-white'
                 }`}
               >
@@ -654,9 +665,9 @@ export const SectorMap: React.FC<SectorMapProps> = ({
                 type="button"
                 data-armory-tab="REMNANTS"
                 onClick={() => setArmoryTab('REMNANTS')}
-                className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold cursor-pointer ${
+                className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-extrabold tracking-wide cursor-pointer transition-colors ${
                   armoryTab === 'REMNANTS'
-                    ? 'bg-[#facc15] text-[#07111e]'
+                    ? 'bg-[#facc15] text-[#07101b]'
                     : 'text-[#9cb4c9] hover:text-white'
                 }`}
               >

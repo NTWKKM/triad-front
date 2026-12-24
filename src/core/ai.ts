@@ -19,18 +19,33 @@ import {
 } from './geometry';
 import { WEAPONS } from '../data/content';
 
+import { getEnemyEffectiveDamage } from './geometry';
+
 export interface AiChoice {
   dest: Vec2i;
   intent: EnemyIntent | null;
   score: number;
 }
 
+export interface AiCoordinationContext {
+  /** Cumulative damage already pledged to each structure key ("x,y") by earlier enemies this turn */
+  reservedStructureDmg: Map<string, number>;
+  /** Tiles that earlier enemies are aiming to hit or where environmental hazards will strike */
+  dangerTiles: Set<string>;
+}
+
 /**
- * Deterministic Enemy AI Scorer.
- * Evaluates all reachable tiles + legal attack targets with pure integer scoring
- * and deterministic tie-breaking: score desc -> targetY asc -> targetX asc -> destY asc -> destX asc.
+ * Deterministic Coordinated Enemy AI Scorer.
+ * Evaluates all reachable tiles + legal attack targets with pure integer scoring,
+ * coordinating across enemies so they spread across structures, avoid friendly fire,
+ * dodge telegraphed hazards/ally aim lines, and account for Enrage/Alpha damage.
+ * Tie-breaking: score desc -> targetY asc -> targetX asc -> destY asc -> destX asc.
  */
-export function chooseEnemyMoveAndIntent(state: BattleState, enemyId: number): AiChoice {
+export function chooseEnemyMoveAndIntent(
+  state: BattleState,
+  enemyId: number,
+  coord?: AiCoordinationContext
+): AiChoice {
   const enemy = state.units[enemyId];
   if (!enemy || enemy.hp <= 0) {
     return { dest: { x: 0, y: 0 }, intent: null, score: -99999 };
@@ -52,6 +67,9 @@ export function chooseEnemyMoveAndIntent(state: BattleState, enemyId: number): A
   if ((enemy.statuses & STATUS_FROZEN) !== 0 || !weapon) {
     return { dest: { ...enemy.pos }, intent: null, score: 0 };
   }
+
+  const effectiveDmg = getEnemyEffectiveDamage(state, enemy, weapon.damage);
+  const envTelegraphKeys = new Set(state.envTelegraphs.map((e) => `${e.pos.x},${e.pos.y}`));
 
   // Gather player & structure positions for approach heuristic
   const threatAnchors: Vec2i[] = [];
@@ -96,11 +114,14 @@ export function chooseEnemyMoveAndIntent(state: BattleState, enemyId: number): A
 
     // Base tile safety penalty
     let baseScore = 0;
+    const destKey = `${dest.x},${dest.y}`;
     if (destTile.hazard === 'FIRE') baseScore -= 30;
     if (destTile.hazard === 'ACID') baseScore -= 35;
-    if (destTile.hazard === 'MINE') baseScore -= 50;
+    if (destTile.hazard === 'MINE') baseScore -= 55;
     if (destTile.hazard === 'SMOKE') baseScore -= 45;
     if (destTile.spawnMarker) baseScore -= 25;
+    if (envTelegraphKeys.has(destKey)) baseScore -= 40;
+    if (coord?.dangerTiles.has(destKey)) baseScore -= 48;
 
     // Distance to nearest structure/player
     let minAnchorDist = 20;
@@ -151,16 +172,27 @@ export function chooseEnemyMoveAndIntent(state: BattleState, enemyId: number): A
         const t = getTile(state, p);
         if (!t) return 0;
         let sc = 0;
-        if (t.structureHp > 0) sc += Math.round(90 * weight);
+        if (t.structureHp > 0) {
+          const key = `${p.x},${p.y}`;
+          const reserved = coord?.reservedStructureDmg.get(key) ?? 0;
+          const shieldPad = t.structureShield ? 1 : 0;
+          const remainingEffectiveHp = t.structureHp + shieldPad - reserved;
+          if (remainingEffectiveHp <= 0) {
+            // Already doomed by an earlier enemy — strongly prefer spreading pressure to another target
+            sc += Math.round(18 * weight);
+          } else {
+            sc += Math.round((t.structureShield ? 78 : 95) * weight);
+          }
+        }
         const occ = getUnitAt(state, p);
         if (occ && occ.id !== enemyId) {
           if (occ.team === 'PLAYER') {
-            sc += Math.round(80 * weight);
-            if (weapon.applyStatus === 'WEB') sc += 20;
-            if (occ.hp <= weapon.damage) sc += 20;
+            sc += Math.round(82 * weight);
+            if (weapon.applyStatus === 'WEB') sc += 24;
+            if (occ.hp <= effectiveDmg && !occ.shield) sc += 26;
           } else {
-            // Avoid hitting fellow enemies
-            sc -= Math.round(70 * weight);
+            // Strongly avoid hitting fellow enemies
+            sc -= Math.round(90 * weight);
           }
         }
         return sc;

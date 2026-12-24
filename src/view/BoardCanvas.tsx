@@ -3,24 +3,35 @@ import {
   BattleState,
   GameEvent,
   Locale,
-  STATUS_ACID,
-  STATUS_FIRE,
-  STATUS_FROZEN,
-  STATUS_SUBMERGED,
-  STATUS_WEBBED,
-  TileState,
+  TurnRiskAnalysis,
   UnitState,
   Vec2i,
 } from '../core/types';
 import { ANCIENT_REMNANTS, BIOMES, RARITY_META } from '../data/content';
-import { resolveEnemyIntentImpact } from '../core/geometry';
+import { getEnemyEffectiveDamage, resolveEnemyIntentImpact } from '../core/geometry';
 import { t } from '../data/locales';
+import {
+  computePreviewMovePath,
+  drawAtmosphericBackdrop,
+  drawCrispArrow,
+  drawDiamondPath,
+  drawIslandDioramaBase,
+  drawMountainObstacle,
+  drawStyledStructure,
+  drawStyledTile,
+  drawStyledUnit,
+  drawThreatenedTileOverlay,
+  gridToScreenPt,
+  IsoLayout,
+} from './boardRenderers';
 
 export interface PreviewOverlay {
   afterState: BattleState;
   events: GameEvent[];
   targetTile: Vec2i;
   weaponDelivery: string;
+  previewRisk?: TurnRiskAnalysis | null;
+  currentRisk?: TurnRiskAnalysis | null;
 }
 
 interface BoardCanvasProps {
@@ -32,6 +43,8 @@ interface BoardCanvasProps {
   hoveredTile: Vec2i | null;
   cursorTile: Vec2i;
   preview: PreviewOverlay | null;
+  activePlaybackActorId?: number | null;
+  showAttackOrder?: boolean;
   lastEvents: GameEvent[];
   eventVersion: number;
   animSpeed: number; // 1, 1.5, 2, 10 (instant)
@@ -90,6 +103,8 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   hoveredTile,
   cursorTile,
   preview,
+  activePlaybackActorId = null,
+  showAttackOrder = true,
   lastEvents,
   eventVersion,
   animSpeed,
@@ -101,7 +116,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Store latest props in refs so RAF loop never tears down canvas
   const propsRef = useRef({
     state,
     locale,
@@ -111,12 +125,15 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     hoveredTile,
     cursorTile,
     preview,
+    activePlaybackActorId,
+    showAttackOrder,
     animSpeed,
     highContrast,
     onTileHover,
     onTileClick,
     onRightClick,
   });
+  const dirtyRef = useRef(true);
   propsRef.current = {
     state,
     locale,
@@ -126,15 +143,17 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     hoveredTile,
     cursorTile,
     preview,
+    activePlaybackActorId,
+    showAttackOrder,
     animSpeed,
     highContrast,
     onTileHover,
     onTileClick,
     onRightClick,
   };
+  dirtyRef.current = true;
 
-  // Layout metrics for isometric projection (computed dynamically from container bounds)
-  const layoutRef = useRef({
+  const layoutRef = useRef<IsoLayout>({
     width: 1200,
     height: 700,
     originX: 600,
@@ -143,7 +162,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     tileH: 43,
   });
 
-  // Zero-GC pooled particle ring buffer & transient FX state
   const fxRef = useRef({
     particles: Array.from({ length: PARTICLE_POOL_SIZE }, (): Particle => ({
       active: false,
@@ -165,13 +183,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     hitstop: 0,
   });
 
-  const gridToScreen = (gx: number, gy: number): { x: number; y: number } => {
-    const { originX, originY, tileW, tileH } = layoutRef.current;
-    return {
-      x: originX + (gx - gy) * (tileW * 0.5),
-      y: originY + (gx + gy) * (tileH * 0.5),
-    };
-  };
+  const gridToScreen = (gx: number, gy: number) => gridToScreenPt(layoutRef.current, gx, gy);
 
   const screenToGrid = (sx: number, sy: number): Vec2i | null => {
     const { originX, originY, tileW, tileH } = layoutRef.current;
@@ -187,7 +199,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     return null;
   };
 
-  const spawnBurst = (x: number, y: number, count: number, color: string, speed = 110, gravity = 160) => {
+  const spawnBurst = (
+    x: number,
+    y: number,
+    count: number,
+    color: string,
+    speed = 110,
+    gravity = 160
+  ) => {
     const fx = fxRef.current;
     for (let i = 0; i < count; i++) {
       const p = fx.particles[fx.particleCursor];
@@ -201,7 +220,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
       p.vy = Math.sin(angle) * mag - 45;
       p.life = 0;
       p.maxLife = 0.28 + Math.random() * 0.28;
-      p.size = 2 + Math.random() * 3.2;
+      p.size = 2 + Math.random() * 3.4;
       p.color = color;
       p.gravity = gravity;
     }
@@ -212,7 +231,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
     if (eventVersion === 0 || lastEvents.length === 0) return;
     const fx = fxRef.current;
     const speed = propsRef.current.animSpeed;
-    if (speed >= 8) return; // Instant mode skips transient animations
+    if (speed >= 8) return;
 
     for (const ev of lastEvents) {
       if (ev.type === 'MOVED' || ev.type === 'PUSHED') {
@@ -221,25 +240,28 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         fx.unitOffsets.set(ev.unitId, {
           dx: fromS.x - toS.x,
           dy: fromS.y - toS.y,
-          flash: ev.type === 'PUSHED' ? 0.14 : 0,
+          flash: ev.type === 'PUSHED' ? 0.16 : 0,
         });
-        spawnBurst(toS.x, toS.y + 8, 5, '#cbd5e1', 55, 80);
+        spawnBurst(toS.x, toS.y + 8, 6, ev.type === 'PUSHED' ? '#fde047' : '#cbd5e1', 60, 80);
       } else if (ev.type === 'SWAPPED') {
         const aS = gridToScreen(ev.posA.x, ev.posA.y);
         const bS = gridToScreen(ev.posB.x, ev.posB.y);
-        spawnBurst(aS.x, aS.y, 10, '#38bdf8', 90, 20);
-        spawnBurst(bS.x, bS.y, 10, '#38bdf8', 90, 20);
+        spawnBurst(aS.x, aS.y, 12, '#38bdf8', 95, 20);
+        spawnBurst(bS.x, bS.y, 12, '#38bdf8', 95, 20);
       } else if (ev.type === 'WEAPON_FIRED') {
         const fromS = gridToScreen(ev.from.x, ev.from.y);
         const toS = gridToScreen(ev.target.x, ev.target.y);
         fx.projectiles.push({
           fromX: fromS.x,
-          fromY: fromS.y - 12,
+          fromY: fromS.y - 14,
           toX: toS.x,
           toY: toS.y - 4,
           progress: 0,
           arc: ev.delivery === 'ARTILLERY',
-          color: ev.weaponId.startsWith('enemy') || ev.weaponId.startsWith('boss') ? '#2dd4bf' : '#fb923c',
+          color:
+            ev.weaponId.startsWith('enemy') || ev.weaponId.startsWith('boss')
+              ? '#2dd4bf'
+              : '#fbbf24',
         });
       } else if (ev.type === 'DAMAGED') {
         const u = state.units[ev.unitId];
@@ -249,12 +271,12 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           fx.unitOffsets.set(ev.unitId, {
             dx: existing?.dx ?? 0,
             dy: existing?.dy ?? 0,
-            flash: 0.22,
+            flash: 0.24,
           });
           if (ev.blockedBy) {
             fx.floats.push({
               x: s.x,
-              y: s.y - 26,
+              y: s.y - 28,
               text: ev.blockedBy === 'SHIELD' ? 'SHIELD' : 'THAW',
               color: '#38bdf8',
               life: 0,
@@ -263,29 +285,36 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           } else if (ev.amount > 0) {
             fx.floats.push({
               x: s.x,
-              y: s.y - 28,
+              y: s.y - 30,
               text: ev.source === 'BUMP' ? `-${ev.amount} BUMP` : `-${ev.amount}`,
-              color: ev.source === 'BUMP' ? '#facc15' : '#f87171',
+              color: ev.source === 'BUMP' ? '#fde047' : '#f87171',
               life: 0,
-              maxLife: 0.9,
+              maxLife: 0.95,
             });
-            spawnBurst(s.x, s.y - 10, ev.amount >= 2 ? 14 : 8, ev.source === 'BUMP' ? '#facc15' : '#fb923c', 135, 190);
-            fx.trauma = Math.min(1, fx.trauma + (ev.amount >= 2 ? 0.45 : 0.25));
-            fx.hitstop = Math.max(fx.hitstop, 0.04);
+            spawnBurst(
+              s.x,
+              s.y - 10,
+              ev.amount >= 2 ? 16 : 9,
+              ev.source === 'BUMP' ? '#fde047' : '#fb923c',
+              140,
+              190
+            );
+            fx.trauma = Math.min(1, fx.trauma + (ev.amount >= 2 ? 0.48 : 0.28));
+            fx.hitstop = Math.max(fx.hitstop, 0.045);
           }
         }
       } else if (ev.type === 'STRUCTURE_DAMAGED') {
         const s = gridToScreen(ev.pos.x, ev.pos.y);
         fx.floats.push({
           x: s.x,
-          y: s.y - 34,
+          y: s.y - 36,
           text: ev.blockedByShield ? 'SHIELDED' : `-${ev.amount} GRID`,
           color: ev.blockedByShield ? '#38bdf8' : '#ef4444',
           life: 0,
-          maxLife: 1.05,
+          maxLife: 1.1,
         });
-        spawnBurst(s.x, s.y - 14, 18, '#f87171', 150, 220);
-        fx.trauma = Math.min(1, fx.trauma + 0.65);
+        spawnBurst(s.x, s.y - 14, 20, '#f87171', 155, 220);
+        fx.trauma = Math.min(1, fx.trauma + 0.68);
         fx.hitstop = Math.max(fx.hitstop, 0.06);
       } else if (ev.type === 'UNIT_DIED') {
         const s = gridToScreen(ev.pos.x, ev.pos.y);
@@ -293,31 +322,31 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         spawnBurst(
           s.x,
           s.y - 6,
-          22,
+          24,
           isWater ? '#38bdf8' : ev.team === 'ENEMY' ? '#2dd4bf' : '#f97316',
-          155,
+          160,
           210
         );
         fx.floats.push({
           x: s.x,
-          y: s.y - 32,
+          y: s.y - 34,
           text:
             ev.reason === 'WATER'
               ? t(propsRef.current.locale, 'PREV_DROWN')
               : ev.reason === 'CHASM'
               ? t(propsRef.current.locale, 'PREV_CHASM')
               : t(propsRef.current.locale, 'PREV_KILL'),
-          color: isWater ? '#38bdf8' : '#facc15',
+          color: isWater ? '#38bdf8' : '#fde047',
           life: 0,
-          maxLife: 1.0,
+          maxLife: 1.05,
         });
-        fx.trauma = Math.min(1, fx.trauma + 0.5);
+        fx.trauma = Math.min(1, fx.trauma + 0.52);
         fx.hitstop = Math.max(fx.hitstop, 0.055);
       } else if (ev.type === 'REPAIRED') {
         const u = state.units[ev.unitId];
         if (u) {
           const s = gridToScreen(u.pos.x, u.pos.y);
-          spawnBurst(s.x, s.y - 10, 12, '#4ade80', 80, -40);
+          spawnBurst(s.x, s.y - 10, 14, '#4ade80', 80, -40);
           fx.floats.push({
             x: s.x,
             y: s.y - 28,
@@ -333,11 +362,55 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         spawnBurst(s.x, s.y - 12, 12, '#fef08a', 95, -60);
         fx.floats.push({
           x: s.x,
-          y: s.y - 34,
+          y: s.y - 36,
           text: t(propsRef.current.locale, 'PREV_REMNANT'),
           color: '#fde047',
           life: 0,
           maxLife: 1.35,
+        });
+      } else if (ev.type === 'SYNERGY_TRIGGERED') {
+        const s = gridToScreen(ev.pos.x, ev.pos.y);
+        spawnBurst(s.x, s.y - 14, 16, '#facc15', 120, 45);
+        const label =
+          ev.kind === 'OVERKILL_SPLASH'
+            ? `OVERKILL -${ev.amount ?? 1}`
+            : ev.kind === 'KILL_MOVE_RESET'
+            ? 'RE-MOVE!'
+            : ev.kind === 'SHIELD_REFLECT'
+            ? `REFLECT -${ev.amount ?? 1}`
+            : ev.kind === 'FRIENDLY_FIRE_AMP'
+            ? `FF +${ev.amount ?? 1}`
+            : ev.kind === 'STATUS_SPREAD'
+            ? 'SPREAD!'
+            : ev.kind === 'SWAP_AMBUSH'
+            ? 'ACID SWAP'
+            : 'TRAIL!';
+        fx.floats.push({
+          x: s.x,
+          y: s.y - 44,
+          text: label,
+          color: '#fde047',
+          life: 0,
+          maxLife: 1.15,
+        });
+      } else if (ev.type === 'MUTATOR_TRIGGERED') {
+        const s = gridToScreen(ev.pos.x, ev.pos.y);
+        spawnBurst(s.x, s.y - 12, 12, '#f87171', 110, 65);
+        const label =
+          ev.kind === 'ANCHORED_RESIST'
+            ? 'ANCHORED'
+            : ev.kind === 'REACTIVE_SHIELD'
+            ? '+SHIELD'
+            : ev.kind === 'ENRAGED'
+            ? 'ENRAGED +1'
+            : 'ACID FALLOUT';
+        fx.floats.push({
+          x: s.x,
+          y: s.y - 38,
+          text: label,
+          color: ev.kind === 'REACTIVE_SHIELD' ? '#38bdf8' : '#fca5a5',
+          life: 0,
+          maxLife: 1.05,
         });
       }
     }
@@ -360,20 +433,30 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Fit 8x8 isometric diamond generously with room for vertical towers & bottom tactical dock
-      const maxTileWByWidth = (w * 0.88) / 8;
-      const maxTileWByHeight = ((h * 0.72) / 8) * 2;
-      const tileW = Math.max(52, Math.min(134, Math.floor(Math.min(maxTileWByWidth, maxTileWByHeight))));
+      // Fit 8x8 diorama generously in the optical center, accounting for desktop left squad rail & bottom dock
+      const isDesktop = w >= 1024;
+      const usableW = isDesktop ? w - 260 : w * 0.94;
+      const usableH = isDesktop ? h - 220 : h - 240;
+      const maxTileWByWidth = (usableW * 0.94) / 8;
+      const maxTileWByHeight = ((usableH * 0.96) / 8) * 2;
+      const tileW = Math.max(
+        46,
+        Math.min(126, Math.floor(Math.min(maxTileWByWidth, maxTileWByHeight)))
+      );
       const tileH = Math.floor(tileW * 0.5);
       const boardPixelH = tileH * 8;
+      const centerX = isDesktop ? Math.floor(230 + (w - 230) * 0.5) : Math.floor(w * 0.5);
+      const originY = Math.floor((h - boardPixelH) * 0.42) + tileH * 0.5;
+
       layoutRef.current = {
         width: w,
         height: h,
-        originX: Math.floor(w * 0.5),
-        originY: Math.floor((h - boardPixelH) * 0.43) + tileH * 0.5,
+        originX: centerX,
+        originY: Math.max(82, originY),
         tileW,
         tileH,
       };
+      dirtyRef.current = true;
     };
 
     updateSize();
@@ -382,788 +465,46 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
 
     let rafId = 0;
     let lastTime = performance.now();
-
-    const drawDiamond = (cx: number, cy: number, tw: number, th: number) => {
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - th * 0.5);
-      ctx.lineTo(cx + tw * 0.5, cy);
-      ctx.lineTo(cx, cy + th * 0.5);
-      ctx.lineTo(cx - tw * 0.5, cy);
-      ctx.closePath();
-    };
-
-    const drawExtrudedTile = (
-      cx: number,
-      cy: number,
-      tw: number,
-      th: number,
-      depth: number,
-      topColor: string,
-      leftColor: string,
-      rightColor: string,
-      strokeColor: string
-    ) => {
-      // Left wall
-      ctx.beginPath();
-      ctx.moveTo(cx - tw * 0.5, cy);
-      ctx.lineTo(cx, cy + th * 0.5);
-      ctx.lineTo(cx, cy + th * 0.5 + depth);
-      ctx.lineTo(cx - tw * 0.5, cy + depth);
-      ctx.closePath();
-      ctx.fillStyle = leftColor;
-      ctx.fill();
-
-      // Right wall
-      ctx.beginPath();
-      ctx.moveTo(cx + tw * 0.5, cy);
-      ctx.lineTo(cx, cy + th * 0.5);
-      ctx.lineTo(cx, cy + th * 0.5 + depth);
-      ctx.lineTo(cx + tw * 0.5, cy + depth);
-      ctx.closePath();
-      ctx.fillStyle = rightColor;
-      ctx.fill();
-
-      // Top face
-      drawDiamond(cx, cy, tw, th);
-      ctx.fillStyle = topColor;
-      ctx.fill();
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    };
-
-    const drawStructure = (
-      tile: TileState,
-      themeId: BattleState['themeId'],
-      cx: number,
-      cy: number,
-      tw: number,
-      timeSec: number,
-      threatened: boolean
-    ) => {
-      const scale = tw / 88;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(scale, scale);
-
-      // Base plinth matched to biome
-      ctx.fillStyle = threatened
-        ? '#4c1d24'
-        : themeId === 'kiln_flood'
-        ? '#3f2e22'
-        : themeId === 'railbreaker'
-        ? '#2c3340'
-        : '#25384c';
-      ctx.strokeStyle = threatened
-        ? '#f87171'
-        : tile.structureShield
-        ? '#38bdf8'
-        : themeId === 'kiln_flood'
-        ? '#f5d08a'
-        : themeId === 'railbreaker'
-        ? '#eab308'
-        : '#7dd3fc';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.lineTo(18, -5);
-      ctx.lineTo(18, 6);
-      ctx.lineTo(0, 15);
-      ctx.lineTo(-18, 6);
-      ctx.lineTo(-18, -5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      if (themeId === 'kiln_flood') {
-        if (tile.structureKind === 'SIGNAL_TOWER') {
-          // Tiered ceramic monsoon pagoda-kiln tower
-          ctx.fillStyle = '#d97736';
-          ctx.strokeStyle = '#1c120c';
-          ctx.lineWidth = 1.4;
-          ctx.fillRect(-10, -12, 20, 14);
-          ctx.strokeRect(-10, -12, 20, 14);
-          // Tiered jade-glazed eaves
-          ctx.fillStyle = '#0f766e';
-          ctx.beginPath();
-          ctx.moveTo(-15, -11);
-          ctx.lineTo(0, -18);
-          ctx.lineTo(15, -11);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#e7c697';
-          ctx.fillRect(-6, -26, 12, 12);
-          ctx.strokeRect(-6, -26, 12, 12);
-          ctx.fillStyle = '#0f766e';
-          ctx.beginPath();
-          ctx.moveTo(-12, -25);
-          ctx.lineTo(0, -34);
-          ctx.lineTo(12, -25);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          // Golden kiln lantern
-          const pulse = 0.72 + Math.sin(timeSec * 4 + tile.x) * 0.28;
-          ctx.fillStyle = threatened ? `rgba(248,113,113,${pulse})` : `rgba(251,191,36,${pulse})`;
-          ctx.beginPath();
-          ctx.arc(0, -36, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Terracotta flood-pump kiln house
-          ctx.fillStyle = '#b45309';
-          ctx.strokeStyle = '#1c120c';
-          ctx.lineWidth = 1.4;
-          ctx.fillRect(-13, -17, 26, 19);
-          ctx.strokeRect(-13, -17, 26, 19);
-          ctx.fillStyle = '#0d9488';
-          ctx.fillRect(-15, -20, 30, 5);
-          ctx.fillStyle = '#fde68a';
-          ctx.fillRect(-5, -12, 10, 6);
-        }
-      } else if (themeId === 'railbreaker') {
-        if (tile.structureKind === 'SIGNAL_TOWER') {
-          // Brass industrial signal gantry & red/amber semaphore
-          ctx.fillStyle = '#475569';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.4;
-          ctx.fillRect(-9, -32, 18, 34);
-          ctx.strokeRect(-9, -32, 18, 34);
-          ctx.fillStyle = '#eab308';
-          ctx.fillRect(-9, -20, 18, 4);
-          ctx.fillRect(-9, -10, 18, 4);
-          // Signal lamp
-          const pulse = 0.75 + Math.sin(timeSec * 5 + tile.x) * 0.25;
-          ctx.fillStyle = threatened ? `rgba(239,68,68,${pulse})` : `rgba(250,204,21,${pulse})`;
-          ctx.beginPath();
-          ctx.arc(0, -27, 5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Iron transformer depot
-          ctx.fillStyle = '#64748b';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.4;
-          ctx.fillRect(-13, -18, 26, 20);
-          ctx.strokeRect(-13, -18, 26, 20);
-          ctx.fillStyle = '#b45309';
-          ctx.fillRect(-10, -24, 6, 6);
-          ctx.fillRect(4, -24, 6, 6);
-          ctx.fillStyle = '#facc15';
-          ctx.fillRect(-6, -13, 12, 4);
-        }
-      } else if (tile.structureKind === 'SIGNAL_TOWER') {
-        // Coastal lighthouse signal tower (Theme C)
-        ctx.fillStyle = '#e2e8f0';
-        ctx.beginPath();
-        ctx.moveTo(-9, 2);
-        ctx.lineTo(-6, -34);
-        ctx.lineTo(6, -34);
-        ctx.lineTo(9, 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(-7, -22, 14, 7);
-
-        const pulse = 0.72 + Math.sin(timeSec * 4.2 + tile.x) * 0.28;
-        ctx.fillStyle = threatened ? `rgba(248, 113, 113, ${pulse})` : `rgba(251, 191, 36, ${pulse})`;
-        ctx.beginPath();
-        ctx.arc(0, -37, 6.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, -37, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (tile.structureKind === 'RELAY') {
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(-10, -20, 20, 22);
-        ctx.strokeStyle = '#0f172a';
-        ctx.strokeRect(-10, -20, 20, 22);
-        ctx.fillStyle = '#0ea5e9';
-        ctx.fillRect(-6, -15, 12, 5);
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(0, -20);
-        ctx.lineTo(0, -30);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, -32, 7, Math.PI * 0.15, Math.PI * 0.85);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillRect(-14, -15, 28, 17);
-        ctx.strokeStyle = '#0f172a';
-        ctx.strokeRect(-14, -15, 28, 17);
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(-14, -15, 28, 4);
-      }
-
-      // Structure Energy Shield (Seawall Capacitor Relic)
-      if (tile.structureShield) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, -14, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Structure HP pips
-      for (let i = 0; i < tile.structureMaxHp; i++) {
-        const px = (i - (tile.structureMaxHp - 1) * 0.5) * 9;
-        ctx.fillStyle = i < tile.structureHp ? '#fbbf24' : '#1e293b';
-        ctx.strokeStyle = '#09111d';
-        ctx.lineWidth = 1;
-        ctx.fillRect(px - 3.5, 10, 7, 4);
-        ctx.strokeRect(px - 3.5, 10, 7, 4);
-      }
-
-      ctx.restore();
-    };
-
-    const drawUnit = (
-      unit: UnitState,
-      cx: number,
-      cy: number,
-      tw: number,
-      timeSec: number,
-      isSelected: boolean,
-      orderNum: number | null,
-      flashAmt: number,
-      ghostAlpha = 1
-    ) => {
-      const scale = tw / 88;
-      const bob = unit.flying
-        ? Math.sin(timeSec * 4 + unit.id) * 4.5 - 10
-        : Math.sin(timeSec * 2.6 + unit.id * 1.3) * 1.4;
-      const isSubmerged = (unit.statuses & STATUS_SUBMERGED) !== 0;
-      const ySink = isSubmerged ? 7 : 0;
-
-      ctx.save();
-      ctx.globalAlpha = ghostAlpha;
-      ctx.translate(cx, cy + bob + ySink);
-      ctx.scale(scale, scale);
-
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(2, 6, 14, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(0, 6 - bob - ySink, 17, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Selection ring
-      if (isSelected) {
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.ellipse(0, 4 - bob - ySink, 22, 11, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      const bodyDim = unit.team === 'PLAYER' && unit.acted ? 0.62 : 1;
-      ctx.globalAlpha = ghostAlpha * bodyDim;
-
-      if (unit.team === 'PLAYER') {
-        if (unit.defId === 'aegis_ram') {
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(-11, -2, 8, 10);
-          ctx.fillRect(3, -2, 8, 10);
-          ctx.fillStyle = '#ea580c';
-          ctx.strokeStyle = '#09111d';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.roundRect(-15, -24, 30, 23, 8);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(-13, -12, 26, 3);
-          ctx.fillStyle = '#fbbf24';
-          ctx.beginPath();
-          ctx.roundRect(-8, -21, 16, 8, 3);
-          ctx.fill();
-          ctx.fillStyle = '#94a3b8';
-          ctx.fillRect(13, -17, 9, 10);
-          ctx.strokeRect(13, -17, 9, 10);
-        } else if (unit.defId === 'tidehook') {
-          ctx.fillStyle = '#f8fafc';
-          ctx.strokeStyle = '#09111d';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(0, -28);
-          ctx.lineTo(17, -14);
-          ctx.lineTo(13, 2);
-          ctx.lineTo(-13, 2);
-          ctx.lineTo(-17, -14);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath();
-          ctx.moveTo(0, -24);
-          ctx.lineTo(10, -14);
-          ctx.lineTo(0, -7);
-          ctx.lineTo(-10, -14);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(0, -25);
-          ctx.lineTo(15, -31);
-          ctx.stroke();
-          ctx.fillStyle = '#38bdf8';
-          ctx.beginPath();
-          ctx.arc(0, -15, 4, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (unit.defId === 'kiln_golem') {
-          // Theme A: Terracotta Kintsugi Automaton with gold lacquer seams
-          ctx.fillStyle = '#7c2d12';
-          ctx.strokeStyle = '#1c0f0a';
-          ctx.lineWidth = 2;
-          ctx.fillRect(-12, -2, 8, 10);
-          ctx.fillRect(4, -2, 8, 10);
-          ctx.fillStyle = '#c2592c';
-          ctx.beginPath();
-          ctx.roundRect(-16, -27, 32, 26, 6);
-          ctx.fill();
-          ctx.stroke();
-          // Gold kintsugi fracture line
-          ctx.strokeStyle = '#facc15';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(-11, -24);
-          ctx.lineTo(-2, -14);
-          ctx.lineTo(10, -19);
-          ctx.stroke();
-          // Jade furnace core eye
-          ctx.fillStyle = '#34d399';
-          ctx.beginPath();
-          ctx.arc(0, -14, 5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (unit.defId === 'monsoon_weaver') {
-          // Theme A: Flying porcelain & celadon talisman automaton
-          ctx.fillStyle = '#e7e5e4';
-          ctx.strokeStyle = '#1c1917';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(0, -30);
-          ctx.lineTo(19, -15);
-          ctx.lineTo(0, 2);
-          ctx.lineTo(-19, -15);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#10b981';
-          ctx.beginPath();
-          ctx.arc(0, -15, 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, -15, 11, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (unit.defId === 'rail_shunter') {
-          // Theme B: Brass & cast-iron locomotive shunter with cowcatcher
-          ctx.fillStyle = '#1e293b';
-          ctx.strokeStyle = '#090d14';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.roundRect(-16, -24, 32, 24, 4);
-          ctx.fill();
-          ctx.stroke();
-          // Brass boiler dome & chimney
-          ctx.fillStyle = '#ca8a04';
-          ctx.fillRect(-10, -31, 8, 8);
-          ctx.strokeRect(-10, -31, 8, 8);
-          ctx.fillStyle = '#eab308';
-          ctx.fillRect(-14, -14, 28, 4);
-          // Warm headlamp
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(6, -18, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          // Cowcatcher plow bars
-          ctx.fillStyle = '#94a3b8';
-          ctx.beginPath();
-          ctx.moveTo(14, -8);
-          ctx.lineTo(23, 2);
-          ctx.lineTo(14, 2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else if (unit.defId === 'gantry_crane') {
-          // Theme B: Industrial crane walker with yellow gantry boom
-          ctx.fillStyle = '#334155';
-          ctx.strokeStyle = '#090d14';
-          ctx.lineWidth = 2;
-          ctx.fillRect(-14, -18, 28, 19);
-          ctx.strokeRect(-14, -18, 28, 19);
-          ctx.strokeStyle = '#eab308';
-          ctx.lineWidth = 3.2;
-          ctx.beginPath();
-          ctx.moveTo(-6, -18);
-          ctx.lineTo(14, -33);
-          ctx.lineTo(14, -22);
-          ctx.stroke();
-          ctx.fillStyle = '#38bdf8';
-          ctx.beginPath();
-          ctx.arc(0, -10, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Artillery units: Siren Mortar / Furnace Mortar / Steam Howitzer
-          const bodyColor =
-            unit.defId === 'furnace_mortar'
-              ? '#c2410c'
-              : unit.defId === 'steam_howitzer'
-              ? '#ca8a04'
-              : '#f97316';
-          const ringColor =
-            unit.defId === 'furnace_mortar'
-              ? '#fde047'
-              : unit.defId === 'steam_howitzer'
-              ? '#f8fafc'
-              : '#2dd4bf';
-          ctx.strokeStyle = '#09111d';
-          ctx.lineWidth = 2;
-          ctx.fillStyle = '#475569';
-          ctx.fillRect(-15, -6, 6, 12);
-          ctx.fillRect(9, -6, 6, 12);
-          ctx.fillStyle = bodyColor;
-          ctx.beginPath();
-          ctx.roundRect(-14, -18, 28, 14, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.save();
-          ctx.translate(0, -18);
-          ctx.rotate(-0.42);
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(-6, -18, 12, 18);
-          ctx.strokeRect(-6, -18, 12, 18);
-          ctx.fillStyle = ringColor;
-          ctx.fillRect(-6, -13, 12, 3);
-          ctx.fillRect(-6, -7, 12, 3);
-          ctx.restore();
-        }
-      } else {
-        // ENEMIES ACROSS ALL 3 THEMES
-        ctx.strokeStyle = '#06111c';
-        ctx.lineWidth = 2;
-        if (unit.defId === 'reef_leviathan') {
-          ctx.fillStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.moveTo(0, -38);
-          ctx.lineTo(22, -20);
-          ctx.lineTo(18, 6);
-          ctx.lineTo(-18, 6);
-          ctx.lineTo(-22, -20);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#2dd4bf';
-          ctx.beginPath();
-          ctx.moveTo(-14, -22);
-          ctx.lineTo(-24, -40);
-          ctx.lineTo(-6, -28);
-          ctx.closePath();
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(14, -22);
-          ctx.lineTo(24, -40);
-          ctx.lineTo(6, -28);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#f0fdfa';
-          ctx.fillRect(-8, -19, 5, 4);
-          ctx.fillRect(3, -19, 5, 4);
-        } else if (unit.defId === 'monsoon_sovereign') {
-          // Theme A Boss: Flying Jade/Gold Monsoon Mask Serpent
-          ctx.fillStyle = '#064e3b';
-          ctx.beginPath();
-          ctx.moveTo(0, -40);
-          ctx.lineTo(24, -18);
-          ctx.lineTo(14, 4);
-          ctx.lineTo(-14, 4);
-          ctx.lineTo(-24, -18);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.arc(0, -18, 12, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.fillStyle = '#6ee7b7';
-          ctx.fillRect(-8, -22, 6, 4);
-          ctx.fillRect(2, -22, 6, 4);
-        } else if (unit.defId === 'iron_dreadnought') {
-          // Theme B Boss: Massive crimson-and-iron steam dreadnought
-          ctx.fillStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.roundRect(-22, -34, 44, 38, 6);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#dc2626';
-          ctx.fillRect(-20, -24, 40, 8);
-          ctx.fillStyle = '#fbbf24';
-          ctx.fillRect(-10, -12, 20, 7);
-          ctx.fillStyle = '#ef4444';
-          ctx.beginPath();
-          ctx.arc(-8, -20, 3.5, 0, Math.PI * 2);
-          ctx.arc(8, -20, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (unit.defId === 'volatile_polyp' || unit.defId === 'flash_imp' || unit.defId === 'boiler_bomb') {
-          // Explosive threats (Polyp / Flash Imp / Boiler Bomb)
-          const shell =
-            unit.defId === 'boiler_bomb'
-              ? '#7f1d1d'
-              : unit.defId === 'flash_imp'
-              ? '#065f46'
-              : '#115e59';
-          const core = unit.defId === 'boiler_bomb' ? '#fb923c' : '#facc15';
-          ctx.fillStyle = shell;
-          ctx.beginPath();
-          ctx.arc(0, -16, 13, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = core;
-          ctx.beginPath();
-          ctx.arc(0, -16, 6.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = unit.defId === 'boiler_bomb' ? '#ef4444' : '#2dd4bf';
-          ctx.lineWidth = 2;
-          for (const ox of [-7, 0, 7]) {
-            ctx.beginPath();
-            ctx.moveTo(ox, -4);
-            ctx.lineTo(ox + Math.sin(timeSec * 5 + ox) * 2, 5);
-            ctx.stroke();
-          }
-        } else if (unit.defId === 'abyssal_mortar' || unit.defId === 'mud_lobber' || unit.defId === 'furnace_lobber') {
-          ctx.fillStyle =
-            unit.defId === 'mud_lobber'
-              ? '#5c4033'
-              : unit.defId === 'furnace_lobber'
-              ? '#3f3f46'
-              : '#1e3a5f';
-          ctx.beginPath();
-          ctx.moveTo(-13, 4);
-          ctx.lineTo(-8, -28);
-          ctx.lineTo(8, -28);
-          ctx.lineTo(13, 4);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle =
-            unit.defId === 'furnace_lobber'
-              ? '#f97316'
-              : unit.defId === 'mud_lobber'
-              ? '#34d399'
-              : '#2dd4bf';
-          ctx.beginPath();
-          ctx.ellipse(0, -28, 8, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (unit.defId === 'kelp_binder' || unit.defId === 'magnet_clamp') {
-          ctx.fillStyle = unit.defId === 'magnet_clamp' ? '#451a03' : '#134e4a';
-          ctx.beginPath();
-          ctx.moveTo(0, -29);
-          ctx.lineTo(16, -6);
-          ctx.lineTo(10, 5);
-          ctx.lineTo(-10, 5);
-          ctx.lineTo(-16, -6);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = unit.defId === 'magnet_clamp' ? '#f87171' : '#5eead4';
-          ctx.beginPath();
-          ctx.arc(0, -14, 5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (unit.defId === 'spore_spitter' || unit.defId === 'storm_heron' || unit.defId === 'rivet_gunner') {
-          ctx.fillStyle =
-            unit.defId === 'storm_heron'
-              ? '#065f46'
-              : unit.defId === 'rivet_gunner'
-              ? '#374151'
-              : '#1e3a4c';
-          ctx.beginPath();
-          ctx.roundRect(-13, -24, 26, 24, 10);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle =
-            unit.defId === 'storm_heron'
-              ? '#67e8f9'
-              : unit.defId === 'rivet_gunner'
-              ? '#ef4444'
-              : '#a3e635';
-          ctx.beginPath();
-          ctx.arc(0, -14, 6, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Melee chargers: Barnacle Stalker / Silt Creeper / Clay Crusher / Scrap Crawler
-          ctx.fillStyle =
-            unit.defId === 'clay_crusher'
-              ? '#78350f'
-              : unit.defId === 'silt_creeper'
-              ? '#115e59'
-              : unit.defId === 'scrap_crawler'
-              ? '#451a1a'
-              : '#0f3947';
-          ctx.beginPath();
-          ctx.moveTo(0, -27);
-          ctx.lineTo(15, -12);
-          ctx.lineTo(12, 4);
-          ctx.lineTo(-12, 4);
-          ctx.lineTo(-15, -12);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle =
-            unit.defId === 'scrap_crawler'
-              ? '#f87171'
-              : unit.defId === 'clay_crusher'
-              ? '#fbbf24'
-              : '#2dd4bf';
-          ctx.beginPath();
-          ctx.moveTo(0, -22);
-          ctx.lineTo(7, -11);
-          ctx.lineTo(0, -6);
-          ctx.lineTo(-7, -11);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-
-      // Hit white flash overlay
-      if (flashAmt > 0) {
-        ctx.globalAlpha = Math.min(0.85, flashAmt * 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, -14, 16, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.globalAlpha = ghostAlpha;
-
-      // Shield bubble
-      if (unit.shield) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, -13, 21, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Status badges (Fire / Acid / Frozen / Webbed)
-      let statusX = -14;
-      const drawStatusDot = (bg: string, label: string) => {
-        ctx.fillStyle = bg;
-        ctx.strokeStyle = '#09111d';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(statusX, -32, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#09111d';
-        ctx.font = 'bold 8px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, statusX, -31.5);
-        statusX += 12;
-      };
-      if ((unit.statuses & STATUS_FIRE) !== 0) drawStatusDot('#fb923c', 'F');
-      if ((unit.statuses & STATUS_ACID) !== 0) drawStatusDot('#a3e635', 'A');
-      if ((unit.statuses & STATUS_FROZEN) !== 0) drawStatusDot('#7dd3fc', 'I');
-      if ((unit.statuses & STATUS_WEBBED) !== 0) drawStatusDot('#e879f9', 'W');
-
-      // HP bar pips cleanly below unit
-      const pipW = 7;
-      const gap = 2;
-      const totalW = unit.maxHp * pipW + (unit.maxHp - 1) * gap;
-      const startX = -totalW * 0.5;
-      for (let i = 0; i < unit.maxHp; i++) {
-        ctx.fillStyle =
-          i < unit.hp
-            ? unit.team === 'PLAYER'
-              ? '#fb923c'
-              : '#2dd4bf'
-            : '#0f172a';
-        ctx.strokeStyle = '#050b14';
-        ctx.lineWidth = 1;
-        ctx.fillRect(startX + i * (pipW + gap), 8, pipW, 4.5);
-        ctx.strokeRect(startX + i * (pipW + gap), 8, pipW, 4.5);
-      }
-
-      // Alpha Elite golden crown star badge
-      if (unit.isAlpha) {
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = '#09111d';
-        ctx.lineWidth = 1.5;
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.strokeText('★', -16, -24);
-        ctx.fillText('★', -16, -24);
-      }
-
-      // Enemy turn-order badge (1, 2, 3...) — colorblind-safe shape + numeral
-      if (orderNum !== null) {
-        ctx.fillStyle = unit.isAlpha ? '#b45309' : '#dc2626';
-        ctx.strokeStyle = unit.isAlpha ? '#fef08a' : '#fef2f2';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(16, -34);
-        ctx.lineTo(25, -25);
-        ctx.lineTo(16, -16);
-        ctx.lineTo(7, -25);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(orderNum), 16, -24.5);
-      }
-
-      ctx.restore();
-    };
-
-    const drawArrow = (x1: number, y1: number, x2: number, y2: number, color: string, width = 3) => {
-      const ang = Math.atan2(y2 - y1, x2 - x1);
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = width;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-
-      const headLen = 9;
-      ctx.beginPath();
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - headLen * Math.cos(ang - 0.5), y2 - headLen * Math.sin(ang - 0.5));
-      ctx.lineTo(x2 - headLen * Math.cos(ang + 0.5), y2 - headLen * Math.sin(ang + 0.5));
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    };
-
     let lastFrameDraw = 0;
+
+    const drawCalloutTag = (
+      x: number,
+      y: number,
+      text: string,
+      bg: string,
+      border: string,
+      fg: string
+    ) => {
+      ctx.save();
+      ctx.font = 'bold 10.5px "IBM Plex Mono", monospace';
+      const padX = 7;
+      const w = Math.max(44, Math.ceil(ctx.measureText(text).width + padX * 2));
+      const h = 18;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x - w * 0.5, y - h * 0.5, w, h);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x - w * 0.5, y - h * 0.5, w, h);
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, y + 0.5);
+      ctx.restore();
+    };
 
     const render = (now: number) => {
       rafId = window.requestAnimationFrame(render);
-      // Cap frame rate at ~30fps when no active projectiles/shake so CPU Chromium never starves
       const fx = fxRef.current;
-      const busyFx = fx.trauma > 0.01 || fx.projectiles.length > 0 || fx.floats.length > 0 || fx.unitOffsets.size > 0;
-      if (!busyFx && now - lastFrameDraw < 33) {
+      const busyFx =
+        dirtyRef.current ||
+        fx.trauma > 0.01 ||
+        fx.projectiles.length > 0 ||
+        fx.floats.length > 0 ||
+        fx.unitOffsets.size > 0;
+      if (!busyFx && now - lastFrameDraw < 60) {
         return;
       }
+      dirtyRef.current = false;
       lastFrameDraw = now;
 
       const rawDt = (now - lastTime) / 1000;
@@ -1180,12 +521,15 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         hoveredTile: curHover,
         cursorTile: curCursor,
         preview: curPreview,
+        activePlaybackActorId: curPlaybackActorId,
+        showAttackOrder: curShowOrder,
         animSpeed: curSpeed,
         highContrast: curHighContrast,
       } = propsRef.current;
 
+      const layout = layoutRef.current;
       const palette = BIOMES[curState.themeId];
-      const { width, height, tileW, tileH } = layoutRef.current;
+      const { tileW, tileH } = layout;
 
       // Update trauma & hitstop
       fx.trauma = Math.max(0, fx.trauma - dt * 1.9);
@@ -1207,58 +551,26 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         }
       }
 
-      // Clear background with deep ocean maritime fill & subtle wave bands
-      ctx.fillStyle = palette.oceanDeep;
-      ctx.fillRect(0, 0, width, height);
-
-      // Subtle atmospheric coastal sea rings around the island slab
-      const boardCenter = gridToScreen(3.5, 3.5);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
-      ctx.lineWidth = 1.5;
-      const ripple = (timeSec * 14) % 44;
-      ctx.beginPath();
-      ctx.ellipse(boardCenter.x, boardCenter.y + 18, tileW * 4.5 + ripple, tileH * 4.5 + ripple * 0.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      // 1. Atmospheric ocean/sea-chart backdrop
+      drawAtmosphericBackdrop(ctx, layout, palette, timeSec);
 
       ctx.save();
       ctx.translate(shakeX, shakeY);
 
-      // Draw dark concrete breakwater pedestal skirt beneath the 8x8 diamond island
-      const topCorner = gridToScreen(0, 0);
-      const rightCorner = gridToScreen(7, 0);
-      const bottomCorner = gridToScreen(7, 7);
-      const leftCorner = gridToScreen(0, 7);
-      const skirtDepth = 24;
-      ctx.beginPath();
-      ctx.moveTo(leftCorner.x - tileW * 0.5, leftCorner.y + 8);
-      ctx.lineTo(bottomCorner.x, bottomCorner.y + tileH * 0.5 + 8);
-      ctx.lineTo(bottomCorner.x, bottomCorner.y + tileH * 0.5 + skirtDepth + 8);
-      ctx.lineTo(leftCorner.x - tileW * 0.5, leftCorner.y + skirtDepth + 8);
-      ctx.closePath();
-      ctx.fillStyle = '#091522';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(rightCorner.x + tileW * 0.5, rightCorner.y + 8);
-      ctx.lineTo(bottomCorner.x, bottomCorner.y + tileH * 0.5 + 8);
-      ctx.lineTo(bottomCorner.x, bottomCorner.y + tileH * 0.5 + skirtDepth + 8);
-      ctx.lineTo(rightCorner.x + tileW * 0.5, rightCorner.y + skirtDepth + 8);
-      ctx.closePath();
-      ctx.fillStyle = '#060e18';
-      ctx.fill();
-      // Subtle foam line hugging outer seawall
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(leftCorner.x - tileW * 0.5, leftCorner.y + skirtDepth + 8);
-      ctx.lineTo(bottomCorner.x, bottomCorner.y + tileH * 0.5 + skirtDepth + 8);
-      ctx.lineTo(rightCorner.x + tileW * 0.5, rightCorner.y + skirtDepth + 8);
-      ctx.stroke();
-      void topCorner;
+      // 2. Stratified floating island bedrock slab & A-H / 1-8 rim coordinates
+      drawIslandDioramaBase(ctx, layout, curState.themeId, timeSec);
 
-      // Precompute threatened tiles from current living enemies
+      // Determine if user is hovering an enemy to spotlight ITS attack trajectory
+      const focusPt = curHover ?? null;
+      const hoveredEnemy = focusPt
+        ? Object.values(curState.units).find(
+            (u) => u.team === 'ENEMY' && u.hp > 0 && u.pos.x === focusPt.x && u.pos.y === focusPt.y
+          ) ?? null
+        : null;
+
+      // Precompute threatened tiles & enemy intents
       const threatenedTiles = new Set<string>();
+      const focusedThreatTiles = new Set<string>();
       const intentLines: Array<{
         enemy: UnitState;
         impact: Vec2i;
@@ -1274,8 +586,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         const resolved = resolveEnemyIntentImpact(curState, enemy);
         if (!resolved.impact || !resolved.weapon) return;
         let hitsBeacon = false;
+        const isFocusedEnemy = hoveredEnemy?.id === enemy.id;
         for (const p of resolved.affected) {
-          threatenedTiles.add(`${p.x},${p.y}`);
+          const pk = `${p.x},${p.y}`;
+          threatenedTiles.add(pk);
+          if (isFocusedEnemy) focusedThreatTiles.add(pk);
           const tTile = curState.tiles[p.y * 8 + p.x];
           if (tTile && tTile.structureHp > 0) hitsBeacon = true;
         }
@@ -1285,102 +600,77 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           isArtillery: resolved.weapon.delivery === 'ARTILLERY',
           orderNum: idx + 1,
           hitsBeacon,
-          damage: resolved.weapon.damage + (enemy.isAlpha ? 1 : 0),
+          damage: getEnemyEffectiveDamage(curState, enemy, resolved.weapon.damage),
         });
       });
 
+      // Compute predicted post-attack HP map when previewing a weapon!
+      const previewHpMap = new Map<number, number>();
+      if (curPreview) {
+        for (const [idStr, beforeU] of Object.entries(curState.units)) {
+          const uid = Number(idStr);
+          if (beforeU.hp <= 0) continue;
+          const afterU = curPreview.afterState.units[uid];
+          const nextHp = afterU ? Math.max(0, afterU.hp) : 0;
+          if (nextHp < beforeU.hp) {
+            previewHpMap.set(uid, nextHp);
+          }
+        }
+      }
+
       const legalSet = new Set(curLegal.map((p) => `${p.x},${p.y}`));
 
-      // Draw 8x8 tiles in back-to-front painter's order (x + y ascending)
+      // Compute MOVE preview path if hovering a legal move tile
+      const selectedUnit = curSelected !== null ? curState.units[curSelected] ?? null : null;
+      let movePreviewPath: Vec2i[] | null = null;
+      if (
+        curState.phase === 'PLAYER_TURN' &&
+        curMode === 'MOVE' &&
+        selectedUnit &&
+        selectedUnit.hp > 0 &&
+        curHover &&
+        legalSet.has(`${curHover.x},${curHover.y}`)
+      ) {
+        movePreviewPath = computePreviewMovePath(curState, selectedUnit, curHover);
+      }
+
+      // 3. Draw 8x8 tiles, hazards, highlights, mountains, structures, and units in painter's order
       for (let sum = 0; sum <= 14; sum++) {
         for (let y = 0; y < 8; y++) {
           const x = sum - y;
           if (x < 0 || x >= 8) continue;
           const tile = curState.tiles[y * 8 + x];
           const { x: cx, y: cy } = gridToScreen(x, y);
-          const checker = (x + y) % 2 === 0;
           const key = `${x},${y}`;
 
-          if (tile.terrain === 'WATER') {
-            const waveShift = Math.sin(timeSec * 2.5 + x * 0.9 + y * 0.6) * 2;
-            drawExtrudedTile(
-              cx,
-              cy + 5,
-              tileW - 2,
-              tileH - 1,
-              10,
-              '#0d3b66',
-              '#07223d',
-              '#092b4c',
-              'rgba(56, 189, 248, 0.38)'
-            );
-            // Animated wave crest
-            ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.moveTo(cx - tileW * 0.18, cy + 5 + waveShift);
-            ctx.quadraticCurveTo(cx, cy + 1 + waveShift, cx + tileW * 0.18, cy + 5 + waveShift);
-            ctx.stroke();
-          } else if (tile.terrain === 'CHASM') {
-            drawDiamond(cx, cy + 8, tileW - 2, tileH - 1);
-            ctx.fillStyle = palette.chasmColor;
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(20, 184, 166, 0.45)';
-            ctx.lineWidth = 1.3;
-            ctx.stroke();
-            // Bioluminescent trench glow
-            ctx.strokeStyle = `rgba(45, 212, 191, ${0.25 + Math.sin(timeSec * 3 + x) * 0.15})`;
-            ctx.beginPath();
-            ctx.moveTo(cx - tileW * 0.15, cy + 8);
-            ctx.lineTo(cx + tileW * 0.15, cy + 10);
-            ctx.stroke();
-          } else {
-            const topColor =
-              tile.terrain === 'RUBBLE'
-                ? '#334155'
-                : checker
-                ? palette.groundLight
-                : palette.groundDark;
-            drawExtrudedTile(
-              cx,
-              cy,
-              tileW - 2,
-              tileH - 1,
-              13,
-              topColor,
-              palette.groundSide,
-              '#0d1824',
-              'rgba(148, 163, 184, 0.22)'
-            );
+          drawStyledTile(ctx, tile, cx, cy, tileW, tileH, palette, curState.themeId, timeSec);
 
-            // Rubble pebbles
-            if (tile.terrain === 'RUBBLE') {
-              ctx.fillStyle = '#64748b';
-              ctx.fillRect(cx - 10, cy - 3, 6, 4);
-              ctx.fillRect(cx + 4, cy + 1, 7, 4);
-              ctx.fillRect(cx - 2, cy + 5, 5, 3);
-            }
-          }
-
-          // Hazards on tile
+          // Tile Hazards (Fire / Acid / Smoke / Mine)
           if (tile.hazard === 'FIRE') {
-            drawDiamond(cx, cy, tileW - 10, tileH - 6);
+            drawDiamondPath(ctx, cx, cy, tileW - 10, tileH - 6);
             ctx.fillStyle = 'rgba(249, 115, 22, 0.36)';
             ctx.fill();
+            const fH = 9 + Math.sin(timeSec * 9 + x * 2) * 3;
             ctx.fillStyle = '#fb923c';
-            const fH = 8 + Math.sin(timeSec * 9 + x * 2) * 3;
             ctx.beginPath();
             ctx.moveTo(cx - 7, cy + 4);
             ctx.lineTo(cx, cy - fH);
             ctx.lineTo(cx + 7, cy + 4);
             ctx.closePath();
             ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.moveTo(cx - 3.5, cy + 3);
+            ctx.lineTo(cx, cy - fH * 0.55);
+            ctx.lineTo(cx + 3.5, cy + 3);
+            ctx.closePath();
+            ctx.fill();
           } else if (tile.hazard === 'ACID') {
-            drawDiamond(cx, cy, tileW - 12, tileH - 7);
-            ctx.fillStyle = 'rgba(163, 230, 53, 0.42)';
+            drawDiamondPath(ctx, cx, cy, tileW - 12, tileH - 7);
+            ctx.fillStyle = 'rgba(163, 230, 53, 0.38)';
             ctx.fill();
             ctx.strokeStyle = '#bef264';
-            ctx.lineWidth = 1.4;
+            ctx.lineWidth = 1.5;
             ctx.stroke();
           } else if (tile.hazard === 'SMOKE') {
             ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
@@ -1392,54 +682,99 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           } else if (tile.hazard === 'MINE') {
             ctx.fillStyle = '#dc2626';
             ctx.strokeStyle = '#fef08a';
-            ctx.lineWidth = 1.6;
+            ctx.lineWidth = 1.8;
             ctx.beginPath();
-            ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+            ctx.arc(cx, cy, 8, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
           }
 
-          // Legal move / weapon target highlights
+          // Legal move / weapon target / deployment tile highlights
           if (legalSet.has(key)) {
-            drawDiamond(cx, cy, tileW - 5, tileH - 3);
-            if (curMode === 'MOVE') {
-              ctx.fillStyle = curHighContrast ? 'rgba(56, 189, 248, 0.38)' : 'rgba(56, 189, 248, 0.25)';
+            drawDiamondPath(ctx, cx, cy, tileW - 5, tileH - 3);
+            if (curState.phase === 'DEPLOYMENT') {
+              ctx.fillStyle = curHighContrast
+                ? 'rgba(16, 185, 129, 0.44)'
+                : 'rgba(16, 185, 129, 0.28)';
+              ctx.strokeStyle = '#34d399';
+            } else if (curMode === 'MOVE') {
+              ctx.fillStyle = curHighContrast
+                ? 'rgba(56, 189, 248, 0.4)'
+                : 'rgba(56, 189, 248, 0.24)';
               ctx.strokeStyle = '#38bdf8';
             } else {
-              ctx.fillStyle = curHighContrast ? 'rgba(249, 115, 22, 0.42)' : 'rgba(249, 115, 22, 0.28)';
-              ctx.strokeStyle = '#fb923c';
+              ctx.fillStyle = curHighContrast
+                ? 'rgba(249, 115, 22, 0.44)'
+                : 'rgba(249, 115, 22, 0.28)';
+              ctx.strokeStyle = '#fbbf24';
             }
             ctx.lineWidth = 2;
             ctx.fill();
             ctx.stroke();
           }
 
-          // Threatened tile danger overlay (colorblind-safe diagonal hatch + border)
+          // Threatened tile hazard stripe overlay (Into the Breach signature!)
           if (threatenedTiles.has(key)) {
-            drawDiamond(cx, cy, tileW - 6, tileH - 4);
-            ctx.fillStyle = 'rgba(220, 38, 38, 0.24)';
-            ctx.fill();
-            ctx.strokeStyle = '#ef4444';
-            ctx.lineWidth = curHighContrast ? 2.4 : 1.6;
-            ctx.stroke();
+            drawThreatenedTileOverlay(
+              ctx,
+              cx,
+              cy,
+              tileW,
+              tileH,
+              timeSec,
+              focusedThreatTiles.has(key),
+              curHighContrast
+            );
           }
 
-          // Spawn marker telegraph
+          // Spawn emergence marker telegraph (Into the Breach burrowing ground crack!)
           if (tile.spawnMarker) {
-            const pulse = 0.55 + Math.sin(timeSec * 5) * 0.35;
-            ctx.strokeStyle = `rgba(45, 212, 191, ${pulse})`;
-            ctx.lineWidth = 2.2;
+            const pulse = 0.65 + Math.sin(timeSec * 5.2 + x) * 0.35;
+            ctx.save();
+            // Dark burrowing ground crack fissures
+            ctx.fillStyle = 'rgba(7, 13, 22, 0.85)';
             ctx.beginPath();
-            ctx.ellipse(cx, cy, tileW * 0.24, tileH * 0.24, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, cy + 1, tileW * 0.22, tileH * 0.22, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#070e18';
+            ctx.lineWidth = 2.2;
+            for (let a = 0; a < 5; a++) {
+              const ang = a * 1.25 + 0.3;
+              ctx.beginPath();
+              ctx.moveTo(cx, cy + 1);
+              ctx.lineTo(cx + Math.cos(ang) * tileW * 0.28, cy + 1 + Math.sin(ang) * tileH * 0.26);
+              ctx.stroke();
+            }
+
+            // Pulsing amber-gold emergence warning ring
+            ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 1, tileW * 0.27, tileH * 0.27, 0, 0, Math.PI * 2);
             ctx.stroke();
-            ctx.fillStyle = '#5eead4';
-            ctx.font = 'bold 10px "IBM Plex Mono", monospace';
+
+            // Crisp floating "EMERGE" upward warning badge
+            const bobY = Math.sin(timeSec * 6) * 2;
+            ctx.fillStyle = '#78350f';
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - 15 + bobY);
+            ctx.lineTo(cx + 8, cy - 2 + bobY);
+            ctx.lineTo(cx - 8, cy - 2 + bobY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fef08a';
+            ctx.font = 'bold 9px "IBM Plex Mono", monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('▲', cx, cy);
+            ctx.fillText('!', cx, cy - 6 + bobY);
+            ctx.restore();
           }
 
-          // Collectible Ancient Remnant artifact (rarity-colored levitating crystalline prism + aura)
+          // Collectible Ancient Remnant crystalline prism
           if (tile.remnantId) {
             const remDef = ANCIENT_REMNANTS[tile.remnantId];
             const rarity = remDef?.rarity ?? 'RARE';
@@ -1448,12 +783,10 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             const isLegend = rarity === 'LEGEND';
             const bob = Math.sin(timeSec * (isCosmic ? 4.4 : 3.4) + x + y) * 3.5;
             const pulse = 0.55 + Math.sin(timeSec * 4.5 + x) * 0.35;
-            const scale = tileW / 88;
+            const sc = tileW / 88;
             ctx.save();
             ctx.translate(cx, cy);
-            ctx.scale(scale, scale);
-
-            // Ground sanctuary halo tinted by rarity
+            ctx.scale(sc, sc);
             ctx.strokeStyle = rMeta.glowRgba;
             ctx.lineWidth = isCosmic ? 2.8 : 2.2;
             ctx.beginPath();
@@ -1464,7 +797,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             ctx.fill();
             ctx.globalAlpha = 1;
 
-            // Extra celestial orbit ring for Legend & Cosmic-God
             if (isCosmic || isLegend) {
               ctx.strokeStyle = isCosmic ? '#38bdf8' : '#fef08a';
               ctx.lineWidth = 1.4;
@@ -1475,13 +807,11 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
               ctx.setLineDash([]);
             }
 
-            // Soft drop shadow
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
             ctx.beginPath();
             ctx.ellipse(0, 2, 10, 5, 0, 0, Math.PI * 2);
             ctx.fill();
 
-            // Levitating faceted relic octahedron
             ctx.translate(0, -17 + bob);
             ctx.fillStyle = rMeta.hex;
             ctx.strokeStyle = '#ffffff';
@@ -1495,7 +825,6 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             ctx.fill();
             ctx.stroke();
 
-            // Bright top-left highlight facet
             ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
             ctx.beginPath();
             ctx.moveTo(0, isCosmic ? -16 : -14);
@@ -1504,24 +833,14 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             ctx.closePath();
             ctx.fill();
 
-            // Inner glowing core dot (+ orbiting star for Cosmic-God)
             ctx.fillStyle = '#ffffff';
             ctx.beginPath();
             ctx.arc(0, -2, isCosmic ? 3.2 : 2.5, 0, Math.PI * 2);
             ctx.fill();
-
-            if (isCosmic) {
-              const orbX = Math.cos(timeSec * 3.8) * 14;
-              const orbY = Math.sin(timeSec * 3.8) * 6 - 2;
-              ctx.fillStyle = '#38bdf8';
-              ctx.beginPath();
-              ctx.arc(orbX, orbY, 2.4, 0, Math.PI * 2);
-              ctx.fill();
-            }
             ctx.restore();
           }
 
-          // Environmental hazard telegraph (distinct color & symbol for all 5 biome hazards)
+          // Environmental hazard telegraph
           const envTel = curState.envTelegraphs.find((e) => e.pos.x === x && e.pos.y === y);
           if (envTel) {
             const envColor =
@@ -1534,7 +853,7 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
                 : envTel.kind === 'RAIL_SURGE'
                 ? '#facc15'
                 : '#38bdf8';
-            drawDiamond(cx, cy, tileW - 8, tileH - 4);
+            drawDiamondPath(ctx, cx, cy, tileW - 8, tileH - 4);
             ctx.strokeStyle = envColor;
             ctx.lineWidth = 2.2;
             ctx.setLineDash([4, 3]);
@@ -1542,7 +861,15 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             ctx.setLineDash([]);
             if (envTel.pushDir) {
               const dest = gridToScreen(x + envTel.pushDir.x, y + envTel.pushDir.y);
-              drawArrow(cx, cy, cx + (dest.x - cx) * 0.48, cy + (dest.y - cy) * 0.48, envColor, 2.5);
+              drawCrispArrow(
+                ctx,
+                cx,
+                cy,
+                cx + (dest.x - cx) * 0.48,
+                cy + (dest.y - cy) * 0.48,
+                envColor,
+                2.5
+              );
             } else {
               ctx.fillStyle = envColor;
               ctx.font = 'bold 11px "IBM Plex Mono", monospace';
@@ -1552,56 +879,33 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
             }
           }
 
-          // Keyboard/Gamepad cursor + hover highlight
+          // Crisp Keyboard/Mouse Tile Reticle
           const isCursor = curCursor.x === x && curCursor.y === y;
           const isHover = curHover && curHover.x === x && curHover.y === y;
           if (isCursor || isHover) {
-            drawDiamond(cx, cy, tileW - 3, tileH - 2);
+            drawDiamondPath(ctx, cx, cy, tileW - 3, tileH - 2);
             ctx.strokeStyle = isHover ? '#ffffff' : '#facc15';
-            ctx.lineWidth = 2.5;
+            ctx.lineWidth = isHover ? 2.8 : 2.2;
             ctx.stroke();
           }
 
-          // Mountain / Sea-Stack obstacle
+          // Mountains
           if (tile.terrain === 'MOUNTAIN' || tile.terrain === 'CRACKED_MOUNTAIN') {
-            const scale = tileW / 88;
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.scale(scale, scale);
-            ctx.fillStyle = palette.mountainTop;
-            ctx.strokeStyle = '#09111d';
-            ctx.lineWidth = 1.8;
-            ctx.beginPath();
-            ctx.moveTo(0, -34);
-            ctx.lineTo(24, -4);
-            ctx.lineTo(0, 12);
-            ctx.lineTo(-24, -4);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            // Shaded right facet
-            ctx.fillStyle = palette.mountainSide;
-            ctx.beginPath();
-            ctx.moveTo(0, -34);
-            ctx.lineTo(24, -4);
-            ctx.lineTo(0, 12);
-            ctx.closePath();
-            ctx.fill();
-            if (tile.terrain === 'CRACKED_MOUNTAIN') {
-              ctx.strokeStyle = '#fbbf24';
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(-4, -22);
-              ctx.lineTo(3, -12);
-              ctx.lineTo(-2, -3);
-              ctx.stroke();
-            }
-            ctx.restore();
+            drawMountainObstacle(ctx, tile, cx, cy, tileW, palette);
           }
 
-          // Protected Structure
+          // Structures
           if (tile.structureHp > 0) {
-            drawStructure(tile, curState.themeId, cx, cy, tileW, timeSec, threatenedTiles.has(key));
+            drawStyledStructure(
+              ctx,
+              tile,
+              curState.themeId,
+              cx,
+              cy,
+              tileW,
+              timeSec,
+              threatenedTiles.has(key)
+            );
           }
 
           // Living Unit on this tile
@@ -1611,85 +915,172 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           if (unit) {
             const off = fx.unitOffsets.get(unit.id);
             const orderIdx = curState.enemyOrder.indexOf(unit.id);
-            drawUnit(
-              unit,
-              cx + (off?.dx ?? 0),
-              cy + (off?.dy ?? 0),
-              tileW,
-              timeSec,
-              unit.id === curSelected,
-              orderIdx >= 0 ? orderIdx + 1 : null,
-              off?.flash ?? 0
-            );
+            drawStyledUnit(ctx, unit, cx + (off?.dx ?? 0), cy + (off?.dy ?? 0), tileW, timeSec, {
+              isSelected: unit.id === curSelected,
+              orderNum: curShowOrder && orderIdx >= 0 ? orderIdx + 1 : null,
+              flashAmt: off?.flash ?? 0,
+              isPlaybackActor: unit.id === curPlaybackActorId,
+              previewHpAfter: previewHpMap.has(unit.id) ? previewHpMap.get(unit.id)! : null,
+            });
           }
         }
       }
 
-      // Draw Enemy Intent Lines & Artillery Arcs cleanly above terrain/units
+      // 4. Live Movement Path Preview + Ghost Destination Mech
+      if (movePreviewPath && movePreviewPath.length >= 2 && selectedUnit) {
+        ctx.save();
+        ctx.strokeStyle = '#070e18';
+        ctx.lineWidth = 5;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        movePreviewPath.forEach((pt, idx) => {
+          const sp = gridToScreen(pt.x, pt.y);
+          if (idx === 0) ctx.moveTo(sp.x, sp.y - 2);
+          else ctx.lineTo(sp.x, sp.y - 2);
+        });
+        ctx.stroke();
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        const dest = movePreviewPath[movePreviewPath.length - 1];
+        const destScreen = gridToScreen(dest.x, dest.y);
+        drawStyledUnit(ctx, selectedUnit, destScreen.x, destScreen.y, tileW, timeSec, {
+          isSelected: false,
+          orderNum: null,
+          flashAmt: 0,
+          isPlaybackActor: false,
+          ghostAlpha: 0.45,
+        });
+      }
+
+      // 5. Enemy Intent Lines & Artillery Arcs (with Hover-Spotlight Clarity)
       for (const il of intentLines) {
+        const isDimmed = hoveredEnemy !== null && hoveredEnemy.id !== il.enemy.id;
+        const isSpotlit = hoveredEnemy !== null && hoveredEnemy.id === il.enemy.id;
         const from = gridToScreen(il.enemy.pos.x, il.enemy.pos.y);
         const to = gridToScreen(il.impact.x, il.impact.y);
         const color = il.hitsBeacon ? '#ef4444' : '#f59e0b';
 
         ctx.save();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = il.hitsBeacon ? 3 : 2.2;
+        ctx.globalAlpha = isDimmed ? 0.25 : 1;
         if (il.isArtillery) {
           const midX = (from.x + to.x) * 0.5;
-          const midY = Math.min(from.y, to.y) - 64;
-          ctx.setLineDash([6, 4]);
+          const midY = Math.min(from.y, to.y) - 72;
+          ctx.strokeStyle = 'rgba(4, 10, 18, 0.94)';
+          ctx.lineWidth = isSpotlit ? 7.5 : 6.2;
+          ctx.setLineDash([8, 5]);
           ctx.beginPath();
           ctx.moveTo(from.x, from.y - 16);
           ctx.quadraticCurveTo(midX, midY, to.x, to.y);
           ctx.stroke();
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = isSpotlit ? 4 : il.hitsBeacon ? 3.4 : 2.8;
+          ctx.stroke();
           ctx.setLineDash([]);
         } else {
-          drawArrow(from.x, from.y - 12, to.x, to.y - 4, color, il.hitsBeacon ? 3 : 2.2);
+          drawCrispArrow(
+            ctx,
+            from.x,
+            from.y - 16,
+            to.x,
+            to.y - 8,
+            color,
+            isSpotlit ? 4.4 : il.hitsBeacon ? 3.6 : 3.0
+          );
         }
 
-        // Target reticle diamond + explicit incoming damage badge (colorblind-safe)
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2.2;
+        // Crisp target crosshair ring
+        ctx.strokeStyle = 'rgba(5, 11, 20, 0.92)';
+        ctx.lineWidth = 4.6;
         ctx.beginPath();
-        ctx.arc(to.x, to.y, 11, 0, Math.PI * 2);
+        ctx.arc(to.x, to.y, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
         ctx.stroke();
 
+        // Incoming damage tag (high-contrast ITB badge!)
         if (il.damage > 0) {
-          ctx.fillStyle = il.hitsBeacon ? '#991b1b' : '#78350f';
-          ctx.fillRect(to.x - 13, to.y + 8, 26, 14);
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(to.x - 13, to.y + 8, 26, 14);
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(`-${il.damage}`, to.x, to.y + 15.5);
+          drawCalloutTag(
+            to.x,
+            to.y + 18,
+            `⚔ -${il.damage}`,
+            il.hitsBeacon ? '#7f1d1d' : '#7c2d12',
+            il.hitsBeacon ? '#f87171' : '#fbbf24',
+            '#ffffff'
+          );
         }
         ctx.restore();
       }
 
-      // === LIVE PREVIEW OVERLAY (Single Source of Truth from previewCommand) ===
+      // 6. Live Weapon Preview Overlay (Single Source of Truth from previewCommand)
       if (curPreview) {
+        // 6a. Ghost Displaced Enemy Intent Arrows (Cyan dashed redirection!)
+        for (const eid of curPreview.afterState.enemyOrder) {
+          const beforeEnemy = curState.units[eid];
+          const afterEnemy = curPreview.afterState.units[eid];
+          if (!afterEnemy || afterEnemy.hp <= 0 || !afterEnemy.intent) continue;
+          const afterRes = resolveEnemyIntentImpact(curPreview.afterState, afterEnemy);
+          if (!afterRes.impact || !afterRes.weapon) continue;
+          const beforeRes =
+            beforeEnemy && beforeEnemy.hp > 0 && beforeEnemy.intent
+              ? resolveEnemyIntentImpact(curState, beforeEnemy)
+              : null;
+          const moved =
+            !beforeEnemy ||
+            beforeEnemy.pos.x !== afterEnemy.pos.x ||
+            beforeEnemy.pos.y !== afterEnemy.pos.y;
+          const impactChanged =
+            !beforeRes?.impact ||
+            beforeRes.impact.x !== afterRes.impact.x ||
+            beforeRes.impact.y !== afterRes.impact.y;
+          if (!moved && !impactChanged) continue;
+
+          const from = gridToScreen(afterEnemy.pos.x, afterEnemy.pos.y);
+          const to = gridToScreen(afterRes.impact.x, afterRes.impact.y);
+          ctx.save();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2.8;
+          ctx.setLineDash([6, 4]);
+          if (afterRes.weapon.delivery === 'ARTILLERY') {
+            const midX = (from.x + to.x) * 0.5;
+            const midY = Math.min(from.y, to.y) - 58;
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y - 16);
+            ctx.quadraticCurveTo(midX, midY, to.x, to.y);
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(from.x, from.y - 12);
+            ctx.lineTo(to.x, to.y - 4);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(to.x, to.y, 13, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 6b. Push vectors, Swaps, Bumps, Kills & Damage Callouts
         for (const ev of curPreview.events) {
           if (ev.type === 'PUSHED') {
             const a = gridToScreen(ev.from.x, ev.from.y);
             const b = gridToScreen(ev.to.x, ev.to.y);
-            drawArrow(a.x, a.y - 12, b.x, b.y - 12, '#facc15', 3.5);
+            drawCrispArrow(ctx, a.x, a.y - 12, b.x, b.y - 12, '#fde047', 4);
           } else if (ev.type === 'SWAPPED') {
             const a = gridToScreen(ev.posA.x, ev.posA.y);
             const b = gridToScreen(ev.posB.x, ev.posB.y);
-            drawArrow(a.x, a.y - 14, b.x, b.y - 14, '#38bdf8', 3);
-            drawArrow(b.x, b.y - 6, a.x, a.y - 6, '#38bdf8', 3);
+            drawCrispArrow(ctx, a.x, a.y - 15, b.x, b.y - 15, '#38bdf8', 3.4);
+            drawCrispArrow(ctx, b.x, b.y - 6, a.x, a.y - 6, '#38bdf8', 3.4);
           } else if (ev.type === 'COLLIDED') {
             const c = gridToScreen(ev.intoPos.x, ev.intoPos.y);
-            ctx.fillStyle = '#facc15';
-            ctx.strokeStyle = '#09111d';
-            ctx.lineWidth = 2;
-            ctx.font = 'bold 12px "IBM Plex Mono", monospace';
-            ctx.textAlign = 'center';
-            ctx.strokeText(t(curLocale, 'PREV_BUMP'), c.x, c.y - 26);
-            ctx.fillText(t(curLocale, 'PREV_BUMP'), c.x, c.y - 26);
+            drawCalloutTag(c.x, c.y - 26, t(curLocale, 'PREV_BUMP'), '#422006', '#fde047', '#fef08a');
           } else if (ev.type === 'UNIT_DIED') {
             const d = gridToScreen(ev.pos.x, ev.pos.y);
             const lbl =
@@ -1698,33 +1089,71 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
                 : ev.reason === 'CHASM'
                 ? t(curLocale, 'PREV_CHASM')
                 : t(curLocale, 'PREV_KILL');
-            ctx.fillStyle = '#09111d';
-            ctx.fillRect(d.x - 28, d.y - 52, 56, 18);
-            ctx.strokeStyle = '#facc15';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(d.x - 28, d.y - 52, 56, 18);
-            ctx.fillStyle = '#facc15';
-            ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(lbl, d.x, d.y - 43);
+            drawCalloutTag(
+              d.x,
+              d.y - 44,
+              lbl,
+              ev.reason === 'WATER' ? '#082f49' : '#450a0a',
+              ev.reason === 'WATER' ? '#38bdf8' : '#fde047',
+              ev.reason === 'WATER' ? '#bae6fd' : '#fef08a'
+            );
           } else if (ev.type === 'DAMAGED' && ev.amount > 0) {
             const u = curState.units[ev.unitId];
             if (u) {
               const p = gridToScreen(u.pos.x, u.pos.y);
-              ctx.fillStyle = '#fef2f2';
-              ctx.strokeStyle = '#7f1d1d';
-              ctx.lineWidth = 3;
-              ctx.font = 'bold 14px "IBM Plex Mono", monospace';
+              ctx.save();
+              ctx.font = 'bold 15px "IBM Plex Mono", monospace';
               ctx.textAlign = 'center';
+              ctx.lineWidth = 4;
+              ctx.strokeStyle = '#070e18';
               ctx.strokeText(`-${ev.amount}`, p.x, p.y - 34);
+              ctx.fillStyle = '#fef2f2';
               ctx.fillText(`-${ev.amount}`, p.x, p.y - 34);
+              ctx.restore();
             }
+          } else if (ev.type === 'SYNERGY_TRIGGERED') {
+            const sp = gridToScreen(ev.pos.x, ev.pos.y);
+            const lbl =
+              ev.kind === 'OVERKILL_SPLASH'
+                ? '★ OVERKILL'
+                : ev.kind === 'KILL_MOVE_RESET'
+                ? '★ RE-MOVE'
+                : ev.kind === 'SWAP_AMBUSH'
+                ? '★ ACID'
+                : `★ ${t(curLocale, 'PREV_SYNERGY')}`;
+            drawCalloutTag(sp.x, sp.y - 64, lbl, '#1e1b08', '#facc15', '#fef08a');
           }
+        }
+
+        // 6c. Friendly Fire callouts
+        if (curPreview.previewRisk && curPreview.previewRisk.friendlyFireHits.length > 0) {
+          for (const ff of curPreview.previewRisk.friendlyFireHits) {
+            const fp = gridToScreen(ff.pos.x, ff.pos.y);
+            drawCalloutTag(fp.x, fp.y - 46, `FF -${ff.damage}`, '#422006', '#facc15', '#fef08a');
+          }
+        }
+
+        // 6d. Grid Saved celebration tag
+        if (
+          curPreview.currentRisk &&
+          curPreview.previewRisk &&
+          curPreview.previewRisk.exactIntegrityLoss < curPreview.currentRisk.exactIntegrityLoss
+        ) {
+          const saved =
+            curPreview.currentRisk.exactIntegrityLoss - curPreview.previewRisk.exactIntegrityLoss;
+          const tp = gridToScreen(curPreview.targetTile.x, curPreview.targetTile.y);
+          drawCalloutTag(
+            tp.x,
+            tp.y + 26,
+            `${t(curLocale, 'PREV_GRID_SAVED')} +${saved}`,
+            '#052e16',
+            '#34d399',
+            '#6ee7b7'
+          );
         }
       }
 
-      // Active projectiles
+      // 7. Active Projectiles
       for (let i = fx.projectiles.length - 1; i >= 0; i--) {
         const pr = fx.projectiles[i];
         pr.progress += simDt * 5.2;
@@ -1733,19 +1162,19 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           continue;
         }
         const px = pr.fromX + (pr.toX - pr.fromX) * pr.progress;
-        const arcLift = pr.arc ? Math.sin(pr.progress * Math.PI) * 72 : 0;
+        const arcLift = pr.arc ? Math.sin(pr.progress * Math.PI) * 74 : 0;
         const py = pr.fromY + (pr.toY - pr.fromY) * pr.progress - arcLift;
         ctx.fillStyle = pr.color;
         ctx.beginPath();
-        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Pooled particles
+      // 8. Pooled Particles
       for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
         const p = fx.particles[i];
         if (!p.active) continue;
@@ -1757,14 +1186,13 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
         p.vy += p.gravity * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        const alpha = 1 - p.life / p.maxLife;
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = 1 - p.life / p.maxLife;
         ctx.fillStyle = p.color;
         ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
       }
       ctx.globalAlpha = 1;
 
-      // Floating combat callouts
+      // 9. Floating Combat Callouts
       for (let i = fx.floats.length - 1; i >= 0; i--) {
         const f = fx.floats[i];
         f.life += dt;
@@ -1773,12 +1201,12 @@ export const BoardCanvas: React.FC<BoardCanvasProps> = ({
           continue;
         }
         const alpha = 1 - f.life / f.maxLife;
-        const yOff = f.life * 28;
+        const yOff = f.life * 30;
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = 'bold 13px "IBM Plex Mono", monospace';
+        ctx.font = 'bold 13.5px "IBM Plex Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.5;
         ctx.strokeStyle = '#050b14';
         ctx.strokeText(f.text, f.x, f.y - yOff);
         ctx.fillStyle = f.color;

@@ -29,6 +29,15 @@ export interface RemnantEffects {
   maxIntegrityBonus?: number;
   enemySpawnDmg?: number;
   auraAdjacentEnemyDmg?: number;
+  // Rule-bending synergies
+  overkillSplashDmg?: number;
+  pushLeavesHazard?: 'FIRE' | 'ACID' | 'MINE';
+  bumpChainsDomino?: boolean;
+  killGrantsBonusMove?: boolean;
+  statusSpreadOnDeath?: boolean;
+  friendlyFireBonusDmg?: number;
+  swapAppliesAcid?: boolean;
+  shieldReflectDmg?: number;
 }
 
 export interface AggregatedRemnantEffects {
@@ -59,6 +68,15 @@ export interface AggregatedRemnantEffects {
   maxIntegrityBonus: number;
   enemySpawnDmg: number;
   auraAdjacentEnemyDmg: number;
+  // Rule-bending synergies
+  overkillSplashDmg: number;
+  pushLeavesHazard: 'NONE' | 'FIRE' | 'ACID' | 'MINE';
+  bumpChainsDomino: boolean;
+  killGrantsBonusMove: boolean;
+  statusSpreadOnDeath: boolean;
+  friendlyFireBonusDmg: number;
+  swapAppliesAcid: boolean;
+  shieldReflectDmg: number;
 }
 
 export interface RarityMeta {
@@ -227,6 +245,18 @@ function buildEffectTexts(effects: RemnantEffects) {
 	if (effects.maxIntegrityBonus) pushPart(`Increases Max Beacon Grid Integrity by +${effects.maxIntegrityBonus}.`, `เพิ่มพลังงานหอสัญญาณสูงสุด +${effects.maxIntegrityBonus}`, `+${effects.maxIntegrityBonus} Max Grid`, `+${effects.maxIntegrityBonus} หอสูงสุด`);
 	if (effects.bonusCoresOnWin) pushPart(`Gain +${effects.bonusCoresOnWin} extra Reactor Core(s) after every victory.`, `รับคอร์พลังงานเพิ่ม +${effects.bonusCoresOnWin} ทุกครั้งที่ชนะด่าน`, `+${effects.bonusCoresOnWin} Core/Win`, `+${effects.bonusCoresOnWin} คอร์/ด่าน`);
 	if (effects.bonusShardsOnWin) pushPart(`Gain +${effects.bonusShardsOnWin} extra Salvage Shards after every victory.`, `รับ Shards เพิ่ม +${effects.bonusShardsOnWin} ทุกครั้งที่ชนะด่าน`, `+${effects.bonusShardsOnWin} Shards`, `+${effects.bonusShardsOnWin} Shards`);
+	if (effects.overkillSplashDmg) pushPart(`SYNERGY: Lethal overkill splashes +${effects.overkillSplashDmg} DMG to adjacent enemies.`, `SYNERGY: ดาเมจส่วนเกินเมื่อสังหารจะสาดใส่ศัตรูรอบข้าง +${effects.overkillSplashDmg} DMG`, `Overkill +${effects.overkillSplashDmg}`, `สาดส่วนเกิน +${effects.overkillSplashDmg}`);
+	if (effects.pushLeavesHazard) {
+		const hEn = effects.pushLeavesHazard === 'MINE' ? 'an explosive Mine' : effects.pushLeavesHazard === 'ACID' ? 'an Acid pool' : 'Fire';
+		const hTh = effects.pushLeavesHazard === 'MINE' ? 'ทุ่นระเบิด' : effects.pushLeavesHazard === 'ACID' ? 'บ่อกรด' : 'กองไฟ';
+		pushPart(`SYNERGY: Pushing/pulling enemies leaves ${hEn} on their vacated tile.`, `SYNERGY: การผลัก/ดึงศัตรูจะทิ้ง${hTh}ไว้บนช่องเดิม`, `Push→${effects.pushLeavesHazard}`, `ผลักทิ้ง${hTh}`);
+	}
+	if (effects.bumpChainsDomino) pushPart(`SYNERGY: All player pushes become Domino chains (bumped units shove the next unit).`, `SYNERGY: การผลักทั้งหมดกลายเป็นลูกโซ่โดมิโน (ชนแล้วดันตัวหลังต่อ)`, `Domino Push`, `ผลักโดมิโน`);
+	if (effects.killGrantsBonusMove) pushPart(`SYNERGY: Scoring a kill resets that unit's Move for hit-and-run repositioning.`, `SYNERGY: สังหารศัตรูได้จะรีเซ็ตระยะเดินของยูนิตนั้นเพื่อถอยฉากทันที`, `Kill→Re-Move`, `ฆ่า→เดินต่อ`);
+	if (effects.statusSpreadOnDeath) pushPart(`SYNERGY: Enemies dying with Fire or Acid spread those statuses to adjacent enemies.`, `SYNERGY: ศัตรูที่ตายขณะติดไฟหรือกรดจะแพร่สถานะนั้นสู่ศัตรูรอบข้าง`, `Status Contagion`, `แพร่สถานะ`);
+	if (effects.friendlyFireBonusDmg) pushPart(`SYNERGY: Enemy-on-enemy Friendly Fire deals +${effects.friendlyFireBonusDmg} bonus DMG.`, `SYNERGY: ศัตรูที่ถูกผลักให้ยิงพวกเดียวกันเองจะทำดาเมจเพิ่ม +${effects.friendlyFireBonusDmg} DMG`, `FF +${effects.friendlyFireBonusDmg} DMG`, `ยิงพวกเอง +${effects.friendlyFireBonusDmg}`);
+	if (effects.swapAppliesAcid) pushPart(`SYNERGY: Swap weapons deal 1 DMG & corrode swapped enemies with Acid.`, `SYNERGY: อาวุธสลับตำแหน่งทำ 1 DMG และสาดกรดใส่ศัตรูที่ถูกสลับทันที`, `Swap→Acid`, `สลับ→กรด`);
+	if (effects.shieldReflectDmg) pushPart(`SYNERGY: When a squad Shield absorbs a hit, reflect ${effects.shieldReflectDmg} DMG back to the attacker.`, `SYNERGY: เมื่อโล่พลังงานของทีมรับดาเมจ จะสะท้อนกลับ ${effects.shieldReflectDmg} DMG ใส่ผู้โจมตี`, `Reflect ${effects.shieldReflectDmg}`, `สะท้อนโล่ ${effects.shieldReflectDmg}`);
 	return {
 		descEn: partsEn.join(" "),
 		descTh: partsTh.join(" · "),
@@ -349,7 +379,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Locomotive Pinion",
 		nameTh: "เฟืองหัวรถจักรเก่า",
-		effects: { maxHpBonus: 1 }
+		effects: { killGrantsBonusMove: true }
 	},
 	{
 		id: "BARNACLE_PLATE",
@@ -357,7 +387,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Barnacle Hull Plate",
 		nameTh: "แผ่นเกราะเพรียงทะเล",
-		effects: { startUnitShieldCount: 1 }
+		effects: { startUnitShieldCount: 1, shieldReflectDmg: 1 }
 	},
 	{
 		id: "TERRACOTTA_BELL",
@@ -365,7 +395,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Terracotta Ward Bell",
 		nameTh: "กระดิ่งดินเผาคุ้มภัย",
-		effects: { structureShieldCount: 1 }
+		effects: { structureShieldCount: 1, friendlyFireBonusDmg: 1 }
 	},
 	{
 		id: "COAL_CLINKER",
@@ -373,7 +403,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Furnace Clinker",
 		nameTh: "ก้อนถ่านหินร้อน",
-		effects: { meleeBonusDmg: 1 }
+		effects: { pushLeavesHazard: "FIRE" }
 	},
 	{
 		id: "FOGHORN_REED",
@@ -381,7 +411,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Foghorn Brass Reed",
 		nameTh: "ลิ้นแตรหมอกทองเหลือง",
-		effects: { lineBonusDmg: 1 }
+		effects: { friendlyFireBonusDmg: 1 }
 	},
 	{
 		id: "GLAZED_SHARD",
@@ -389,7 +419,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Glazed Ceramic Shard",
 		nameTh: "เศษเคลือบเซรามิก",
-		effects: { artilleryBonusDmg: 1 }
+		effects: { overkillSplashDmg: 1 }
 	},
 	{
 		id: "OIL_CAN_RELIC",
@@ -397,7 +427,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Oiler Brass Can",
 		nameTh: "กาหยอดน้ำมันทองเหลือง",
-		effects: { repairHealBonus: 1 }
+		effects: { swapAppliesAcid: true }
 	},
 	{
 		id: "TIDAL_COIN",
@@ -421,7 +451,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Boxcar Coupler Link",
 		nameTh: "ข้อต่อโบกี้เหล็ก",
-		effects: { bumpBonusDmg: 1 }
+		effects: { bumpChainsDomino: true }
 	},
 	{
 		id: "BUOY_LENS",
@@ -429,7 +459,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Buoy Fresnel Lens",
 		nameTh: "เลนส์ทุ่นสัญญาณ",
-		effects: { statusTargetBonusDmg: 1 }
+		effects: { statusSpreadOnDeath: true }
 	},
 	{
 		id: "BRICK_STAMP",
@@ -437,7 +467,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Master Brick Stamp",
 		nameTh: "ตราประทับช่างอิฐ",
-		effects: { maxHpBonus: 1 }
+		effects: { shieldReflectDmg: 2 }
 	},
 	{
 		id: "TRACK_CHOCK",
@@ -461,7 +491,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Sluice Gate Key",
 		nameTh: "กุญแจประตูน้ำโบราณ",
-		effects: { turn1MoveBonus: 1 }
+		effects: { pushLeavesHazard: "ACID" }
 	},
 	{
 		id: "STEAM_VALVE_CAP",
@@ -477,7 +507,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Coral Needle",
 		nameTh: "เข็มทิศปะการัง",
-		effects: { artilleryBonusDmg: 1 }
+		effects: { swapAppliesAcid: true, artilleryBonusDmg: 1 }
 	},
 	{
 		id: "EMBER_FLINT",
@@ -666,7 +696,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Pneumatic Ram Piston",
 		nameTh: "ลูกสูบลมอัดกระแทก",
-		effects: { pushBonus: 1 }
+		effects: { pushBonus: 1, bumpChainsDomino: true }
 	},
 	{
 		id: "SIREN_CONCH",
@@ -674,7 +704,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Resonant Siren Conch",
 		nameTh: "สังข์ไซเรนก้องสมุทร",
-		effects: { auraAdjacentEnemyDmg: 1 }
+		effects: { auraAdjacentEnemyDmg: 1, friendlyFireBonusDmg: 2 }
 	},
 	{
 		id: "SLAG_IGNITER",
@@ -682,7 +712,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Molten Slag Igniter",
 		nameTh: "หัวจุดตะกรันหลอมเหลว",
-		effects: { weaponApplyFire: true }
+		effects: { weaponApplyFire: true, statusSpreadOnDeath: true }
 	},
 	{
 		id: "PRESSURE_GAUGE",
@@ -692,7 +722,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "มาตรวัดแรงดันวิกฤต",
 		effects: {
 			enemySpawnDmg: 1,
-			maxHpBonus: 1
+			overkillSplashDmg: 2
 		}
 	},
 	{
@@ -714,7 +744,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "ตราประทับโกเลมดินโคลน",
 		effects: {
 			repairGrantsShield: true,
-			repairHealBonus: 1
+			shieldReflectDmg: 2
 		}
 	},
 	{
@@ -725,7 +755,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "ปั๊มดูดพลังงานสนามรบ",
 		effects: {
 			killHealSelf: 1,
-			maxHpBonus: 1
+			killGrantsBonusMove: true
 		}
 	},
 	{
@@ -734,7 +764,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Breakwater Iron Anchor",
 		nameTh: "สมอเหล็กเขื่อนกันคลื่น",
-		effects: { maxIntegrityBonus: 1 }
+		effects: { maxIntegrityBonus: 1, swapAppliesAcid: true }
 	},
 	{
 		id: "MONSOON_DRUM",
@@ -750,7 +780,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "railbreaker",
 		nameEn: "Yard Shunt Switch",
 		nameTh: "สับรางฉุกเฉิน",
-		effects: { moveRangeBonus: 1 }
+		effects: { moveRangeBonus: 1, pushLeavesHazard: "MINE" }
 	},
 	{
 		id: "DEEP_SONAR_PING",
@@ -758,7 +788,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "salt_signal",
 		nameEn: "Abyssal Sonar Ping",
 		nameTh: "โซนาร์ห้วงลึก",
-		effects: { flatWeaponDmg: 1 }
+		effects: { flatWeaponDmg: 1, friendlyFireBonusDmg: 2 }
 	},
 	{
 		id: "CRUCIBLE_TONGS",
@@ -766,7 +796,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Crucible Master Tongs",
 		nameTh: "คีมเบ้าหลอมปรมาจารย์",
-		effects: { meleeBonusDmg: 2 }
+		effects: { meleeBonusDmg: 2, overkillSplashDmg: 1 }
 	},
 	{
 		id: "CINDER_BOILER",
@@ -806,7 +836,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "มงกุฎทองคินสึงิ",
 		effects: {
 			bumpBonusDmg: 2,
-			pushBonus: 1
+			pushBonus: 1,
+			bumpChainsDomino: true
 		}
 	},
 	{
@@ -817,7 +848,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "แผ่นเกราะเรือประจัญบาน",
 		effects: {
 			grantArmor: true,
-			maxHpBonus: 1
+			maxHpBonus: 1,
+			shieldReflectDmg: 2
 		}
 	},
 	{
@@ -828,6 +860,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "หัวฉีดกรดก้นสมุทร",
 		effects: {
 			weaponApplyAcid: true,
+			statusSpreadOnDeath: true,
 			flatWeaponDmg: 1
 		}
 	},
@@ -839,7 +872,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "แกนเตาเผาสุริยะ",
 		effects: {
 			weaponApplyFire: true,
-			statusTargetBonusDmg: 2
+			statusTargetBonusDmg: 2,
+			pushLeavesHazard: "FIRE"
 		}
 	},
 	{
@@ -861,7 +895,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "เซลล์โล่ประภาคารเอจิส",
 		effects: {
 			startUnitShieldCount: 3,
-			structureShieldCount: 2
+			structureShieldCount: 2,
+			shieldReflectDmg: 2
 		}
 	},
 	{
@@ -872,7 +907,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "เพลารถศึกพายุ",
 		effects: {
 			moveRangeBonus: 1,
-			flatWeaponDmg: 1
+			flatWeaponDmg: 1,
+			killGrantsBonusMove: true
 		}
 	},
 	{
@@ -894,7 +930,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "ค้อนตอกแผ่นดินไหว",
 		effects: {
 			meleeBonusDmg: 2,
-			bumpBonusDmg: 1
+			bumpBonusDmg: 1,
+			overkillSplashDmg: 2
 		}
 	},
 	{
@@ -905,7 +942,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "เลนส์ระดมยิงห้วงลึก",
 		effects: {
 			artilleryBonusDmg: 2,
-			pushBonus: 1
+			pushBonus: 1,
+			friendlyFireBonusDmg: 2
 		}
 	},
 	{
@@ -935,7 +973,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "ไจโรสโคปน้ำวนยักษ์",
 		effects: {
 			pushBonus: 1,
-			auraAdjacentEnemyDmg: 1
+			auraAdjacentEnemyDmg: 1,
+			swapAppliesAcid: true
 		}
 	},
 	{
@@ -957,7 +996,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "แกนยิงหมุดพลาสมา",
 		effects: {
 			flatWeaponDmg: 1,
-			statusTargetBonusDmg: 1
+			statusTargetBonusDmg: 1,
+			overkillSplashDmg: 2
 		}
 	},
 	{
@@ -979,7 +1019,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "ลูกตุ้มนาฬิกากาลเวลา",
 		effects: {
 			moveRangeBonus: 1,
-			turn1MoveBonus: 2
+			turn1MoveBonus: 2,
+			killGrantsBonusMove: true
 		}
 	},
 	{
@@ -988,7 +1029,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Magma Furnace Mantle",
 		nameTh: "ผ้าคลุมแมกมาเตาหลอม",
-		effects: { auraAdjacentEnemyDmg: 2 }
+		effects: { auraAdjacentEnemyDmg: 2, pushLeavesHazard: "FIRE" }
 	},
 	{
 		id: "GUARDIAN_MATRICE",
@@ -998,7 +1039,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		nameTh: "เมทริกซ์โล่ผู้พิทักษ์",
 		effects: {
 			repairGrantsShield: true,
-			startUnitShieldCount: 3
+			startUnitShieldCount: 3,
+			shieldReflectDmg: 3
 		}
 	},
 	{
@@ -1007,7 +1049,7 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		themeId: "kiln_flood",
 		nameEn: "Siege Mortar Core",
 		nameTh: "แกนปืนใหญ่ทำลายล้าง",
-		effects: { artilleryBonusDmg: 3 }
+		effects: { artilleryBonusDmg: 3, pushLeavesHazard: "MINE" }
 	},
 	{
 		id: "GOLDEN_MANIFEST",
@@ -1222,7 +1264,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 			flatWeaponDmg: 3,
 			bumpBonusDmg: 3,
 			weaponApplyFire: true,
-			auraAdjacentEnemyDmg: 3
+			auraAdjacentEnemyDmg: 3,
+			overkillSplashDmg: 3
 		}
 	},
 	{
@@ -1236,7 +1279,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 			grantArmor: true,
 			startUnitShieldCount: 3,
 			turnStartRegen: 2,
-			maxHpBonus: 3
+			maxHpBonus: 3,
+			bumpChainsDomino: true
 		}
 	},
 	{
@@ -1249,7 +1293,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 			maxIntegrityBonus: 4,
 			structureShieldCount: 4,
 			startUnitShieldCount: 3,
-			killGrantShield: true
+			killGrantShield: true,
+			shieldReflectDmg: 4
 		}
 	},
 	{
@@ -1261,7 +1306,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		effects: {
 			flatWeaponDmg: 4,
 			weaponApplyAcid: true,
-			statusTargetBonusDmg: 3
+			statusTargetBonusDmg: 3,
+			statusSpreadOnDeath: true
 		}
 	},
 	{
@@ -1274,7 +1320,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 			moveRangeBonus: 2,
 			turn1MoveBonus: 2,
 			flatWeaponDmg: 2,
-			bonusCoresOnWin: 3
+			bonusCoresOnWin: 3,
+			killGrantsBonusMove: true
 		}
 	},
 	{
@@ -1286,7 +1333,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		effects: {
 			enemySpawnDmg: 4,
 			auraAdjacentEnemyDmg: 3,
-			flatWeaponDmg: 2
+			flatWeaponDmg: 2,
+			overkillSplashDmg: 3
 		}
 	},
 	{
@@ -1298,7 +1346,9 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 		effects: {
 			pushBonus: 3,
 			bumpBonusDmg: 4,
-			envKillHealIntegrity: 3
+			envKillHealIntegrity: 3,
+			bumpChainsDomino: true,
+			friendlyFireBonusDmg: 3
 		}
 	},
 	{
@@ -1326,7 +1376,8 @@ const RAW_REMNANTS: RawRemnantSeed[] = [
 			moveRangeBonus: 1,
 			pushBonus: 1,
 			bonusCoresOnWin: 4,
-			bonusShardsOnWin: 120
+			bonusShardsOnWin: 120,
+			pushLeavesHazard: "MINE"
 		}
 	}
 ];
@@ -1413,8 +1464,17 @@ export function aggregateRemnantEffects(remnantIds: AncientRemnantId[]): Aggrega
 		bonusShardsOnWin: 0,
 		maxIntegrityBonus: 0,
 		enemySpawnDmg: 0,
-		auraAdjacentEnemyDmg: 0
+		auraAdjacentEnemyDmg: 0,
+		overkillSplashDmg: 0,
+		pushLeavesHazard: "NONE",
+		bumpChainsDomino: false,
+		killGrantsBonusMove: false,
+		statusSpreadOnDeath: false,
+		friendlyFireBonusDmg: 0,
+		swapAppliesAcid: false,
+		shieldReflectDmg: 0
 	};
+	const hazardRank: Record<'NONE' | 'FIRE' | 'ACID' | 'MINE', number> = { NONE: 0, FIRE: 1, ACID: 2, MINE: 3 };
 	for (const id of remnantIds) {
 		const def = ANCIENT_REMNANTS[id];
 		if (!def) continue;
@@ -1446,6 +1506,16 @@ export function aggregateRemnantEffects(remnantIds: AncientRemnantId[]): Aggrega
 		if (e.maxIntegrityBonus) agg.maxIntegrityBonus += e.maxIntegrityBonus;
 		if (e.enemySpawnDmg) agg.enemySpawnDmg += e.enemySpawnDmg;
 		if (e.auraAdjacentEnemyDmg) agg.auraAdjacentEnemyDmg += e.auraAdjacentEnemyDmg;
+		if (e.overkillSplashDmg) agg.overkillSplashDmg += e.overkillSplashDmg;
+		if (e.pushLeavesHazard && hazardRank[e.pushLeavesHazard] > hazardRank[agg.pushLeavesHazard]) {
+			agg.pushLeavesHazard = e.pushLeavesHazard;
+		}
+		if (e.bumpChainsDomino) agg.bumpChainsDomino = true;
+		if (e.killGrantsBonusMove) agg.killGrantsBonusMove = true;
+		if (e.statusSpreadOnDeath) agg.statusSpreadOnDeath = true;
+		if (e.friendlyFireBonusDmg) agg.friendlyFireBonusDmg += e.friendlyFireBonusDmg;
+		if (e.swapAppliesAcid) agg.swapAppliesAcid = true;
+		if (e.shieldReflectDmg) agg.shieldReflectDmg += e.shieldReflectDmg;
 	}
 	return agg;
 }
@@ -1536,5 +1606,13 @@ export function formatAggregatedSummary(agg: AggregatedRemnantEffects, locale: L
 	if (agg.repairGrantsShield) items.push(th ? "ซ่อม+โล่" : "Repair Shield");
 	if (agg.bonusCoresOnWin > 0) items.push(`+${agg.bonusCoresOnWin} ${th ? "คอร์/ด่าน" : "Cores/Win"}`);
 	if (agg.bonusShardsOnWin > 0) items.push(`+${agg.bonusShardsOnWin} Shards`);
+	if (agg.overkillSplashDmg > 0) items.push(`★ ${th ? "สาดส่วนเกิน" : "Overkill"} +${agg.overkillSplashDmg}`);
+	if (agg.pushLeavesHazard !== "NONE") items.push(`★ ${th ? "ผลักทิ้ง" : "Push→"}${agg.pushLeavesHazard}`);
+	if (agg.bumpChainsDomino) items.push(`★ ${th ? "ผลักโดมิโน" : "Domino Push"}`);
+	if (agg.killGrantsBonusMove) items.push(`★ ${th ? "ฆ่า→เดินต่อ" : "Kill Re-Move"}`);
+	if (agg.statusSpreadOnDeath) items.push(`★ ${th ? "แพร่สถานะ" : "Contagion"}`);
+	if (agg.friendlyFireBonusDmg > 0) items.push(`★ ${th ? "ยิงพวกเอง" : "FF"} +${agg.friendlyFireBonusDmg}`);
+	if (agg.swapAppliesAcid) items.push(`★ ${th ? "สลับ→กรด" : "Swap Acid"}`);
+	if (agg.shieldReflectDmg > 0) items.push(`★ ${th ? "สะท้อนโล่" : "Reflect"} ${agg.shieldReflectDmg}`);
 	return items;
 }

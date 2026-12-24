@@ -402,7 +402,20 @@ const STRINGS: Record<Locale, Record<string, string>> = {
 		ACH_HOARDER: "Relic Archivist",
 		ACH_HOARDER_DESC: "Equip 10 or more Ancient Remnants in a single run.",
 		ACH_COSMIC: "Cosmic Ascension",
-		ACH_COSMIC_DESC: "Acquire a Cosmic-God tier Ancient Remnant."
+		ACH_COSMIC_DESC: "Acquire a Cosmic-God tier Ancient Remnant.",
+		DEPLOY_BANNER_TITLE: "DEPLOYMENT · POSITION YOUR SQUAD",
+		DEPLOY_BANNER_HINT: "Click any unit, then click a green deploy tile or another ally to swap positions.",
+		DEPLOY_CONFIRM_BTN: "Lock Formation & Begin Turn 1 [Enter]",
+		PLAYBACK_SKIP_BTN: "Skip [Space]",
+		PLAYBACK_RESOLVING: "Resolving Enemy Phase",
+		MUTATORS_LABEL: "Battle Mutators",
+		ARCHETYPE_LABEL: "Arena",
+		PREV_FRIENDLY_FIRE: "FRIENDLY FIRE",
+		PREV_GRID_SAVED: "GRID SAVED",
+		PREV_SYNERGY: "SYNERGY",
+		HUD_TRAITS: "Traits",
+		HUD_ENRAGE_BONUS: "Enraged",
+		MAP_MUTATOR_WARN: "Counter-Mutators Active"
 	},
 	th: {
 		GAME_TITLE: "SALT & SIGNAL",
@@ -805,7 +818,20 @@ const STRINGS: Record<Locale, Record<string, string>> = {
 		ACH_HOARDER: "นักสะสมวัตถุโบราณ",
 		ACH_HOARDER_DESC: "ติดตั้ง Ancient Remnants พร้อมกันตั้งแต่ 10 ชิ้นขึ้นไปในรอบเดียว",
 		ACH_COSMIC: "จุติเทพจักรวาล",
-		ACH_COSMIC_DESC: "ครอบครอง Ancient Remnant ระดับ Cosmic-God"
+		ACH_COSMIC_DESC: "ครอบครอง Ancient Remnant ระดับ Cosmic-God",
+		DEPLOY_BANNER_TITLE: "จัดทัพก่อนเริ่มศึก (DEPLOYMENT)",
+		DEPLOY_BANNER_HINT: "เลือกยูนิตแล้วคลิกช่องสีเขียวเพื่อย้ายจุดยืน หรือคลิกเพื่อนร่วมทีมเพื่อสลับตำแหน่ง",
+		DEPLOY_CONFIRM_BTN: "ยืนยันตำแหน่งและเริ่มเทิร์น 1 [Enter]",
+		PLAYBACK_SKIP_BTN: "ข้าม [Space]",
+		PLAYBACK_RESOLVING: "กำลังประมวลผลเทิร์นศัตรู",
+		MUTATORS_LABEL: "เงื่อนไขสมรภูมิ (Mutators)",
+		ARCHETYPE_LABEL: "ผังสมรภูมิ",
+		PREV_FRIENDLY_FIRE: "ศัตรูยิงพวกเดียวกัน!",
+		PREV_GRID_SAVED: "เซฟหอสัญญาณ",
+		PREV_SYNERGY: "คอมโบซินเนอร์จี",
+		HUD_TRAITS: "คุณสมบัติพิเศษ",
+		HUD_ENRAGE_BONUS: "คลุ้มคลั่ง",
+		MAP_MUTATOR_WARN: "มี Mutator โต้กลับ"
 	}
 };
 export function t(locale: Locale, key: string): string {

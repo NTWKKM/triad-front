@@ -85,7 +85,7 @@ export function canUnitTraverse(state: BattleState, tile: TileState, unit: UnitS
 export function getLegalMoveTiles(state: BattleState, unitId: number): Vec2i[] {
   const unit = state.units[unitId];
   if (!unit || unit.hp <= 0) return [];
-  if (unit.team === 'PLAYER' && (unit.moved || unit.acted)) return [];
+  if (unit.team === 'PLAYER' && (unit.moved || (unit.acted && !unit.bonusMoveAvailable))) return [];
   if ((unit.statuses & STATUS_FROZEN) !== 0) return [];
   if ((unit.statuses & STATUS_WEBBED) !== 0) return [];
 
@@ -125,6 +125,44 @@ export function getLegalMoveTiles(state: BattleState, unitId: number): Vec2i[] {
 
   result.sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
   return result;
+}
+
+/**
+ * Valid Turn 0 Deployment tiles for repositioning squad units before locking Turn 1.
+ * Allows any safe, passable ground tile in the player half (y >= 4) without structures/hazards/enemies.
+ * Also includes tiles occupied by allied player units so clicking an ally swaps positions seamlessly.
+ */
+export function getLegalDeployTiles(state: BattleState, unitId: number): Vec2i[] {
+  const unit = state.units[unitId];
+  if (!unit || unit.team !== 'PLAYER' || unit.hp <= 0) return [];
+  const res: Vec2i[] = [];
+  for (let y = 4; y < state.gridSize; y++) {
+    for (let x = 0; x < state.gridSize; x++) {
+      const tile = getTile(state, { x, y });
+      if (!tile) continue;
+      if (tile.terrain !== 'GROUND' && tile.terrain !== 'RUBBLE') continue;
+      if (tile.structureHp > 0 || tile.hazard !== 'NONE' || tile.spawnMarker) continue;
+      const occ = getUnitAt(state, { x, y });
+      if (occ && occ.team === 'ENEMY') continue;
+      if (occ && occ.id === unit.id) continue;
+      res.push({ x, y });
+    }
+  }
+  return res;
+}
+
+export function getEnemyEffectiveDamage(
+  state: BattleState,
+  enemy: UnitState,
+  baseDamage: number
+): number {
+  if (baseDamage <= 0) return 0;
+  return (
+    baseDamage +
+    (enemy.isAlpha ? 1 : 0) +
+    (state.enemyDmgBonus ?? 0) +
+    (enemy.enrageBonus ?? 0)
+  );
 }
 
 /**

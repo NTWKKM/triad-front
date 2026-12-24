@@ -132,7 +132,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
       aria-modal="true"
       aria-label={t(locale, 'SETUP_TITLE')}
     >
-      <div className="w-full max-w-4xl bg-[#0a1828] border border-[#2a4a6b] p-4 shadow-2xl max-h-[92vh] flex flex-col gap-3">
+      <div className="w-full max-w-4xl itb-panel p-4 max-h-[92vh] flex flex-col gap-3">
         <div className="flex items-center justify-between border-b border-[#1d3752] pb-2 shrink-0">
           <div>
             <h2 className="font-display text-2xl font-bold text-white tracking-wide leading-none">
@@ -496,7 +496,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 bg-[#0e2135] hover:bg-[#17324e] text-[#cbd5e1] text-sm font-semibold border border-[#244160] cursor-pointer"
+            className="itb-btn-secondary px-4 py-2.5 text-sm font-bold cursor-pointer"
           >
             {t(locale, 'BTN_CANCEL')}
           </button>
@@ -513,12 +513,12 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
                 mode,
               })
             }
-            className={`flex items-center gap-2 px-6 py-2.5 font-bold text-sm tracking-wide ${
+            className={`flex items-center gap-2 px-6 py-2.5 font-display text-base font-extrabold tracking-wider uppercase ${
               canLaunch
                 ? mode === 'ENDLESS'
-                  ? 'bg-[#22d3ee] hover:bg-[#67e8f9] text-[#07111e] cursor-pointer'
-                  : 'bg-[#f97316] hover:bg-[#fb923c] text-[#07111e] cursor-pointer'
-                : 'bg-[#182c42] text-[#64748b] cursor-not-allowed'
+                  ? 'bg-[#22d3ee] hover:bg-[#67e8f9] text-[#07101b] border-2 border-[#a5f3fc] cursor-pointer shadow-[0_4px_0_rgba(7,16,27,0.85)]'
+                  : 'itb-btn-primary cursor-pointer'
+                : 'bg-[#182c42] text-[#64748b] border-2 border-[#233c55] cursor-not-allowed'
             }`}
           >
             <Play className="w-4 h-4 fill-current" />
@@ -920,7 +920,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-modal="true"
       aria-label={t(locale, 'BTN_SETTINGS')}
     >
-      <div className="w-full max-w-md bg-[#0a1828] border border-[#284869] p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md itb-panel p-6 space-y-5">
         <div className="flex items-center justify-between border-b border-[#1d3752] pb-3">
           <h2 className="font-display text-2xl font-bold text-white">{t(locale, 'BTN_SETTINGS')}</h2>
           <button
@@ -1068,15 +1068,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     aria-modal="true"
     aria-label={t(locale, 'PAUSE_TITLE')}
   >
-    <div className="w-full max-w-sm bg-[#0a1828] border border-[#284869] p-6 space-y-4 shadow-2xl">
-      <h2 className="font-display text-3xl font-bold text-white text-center tracking-wide">
+    <div className="w-full max-w-sm itb-panel p-6 space-y-4">
+      <h2 className="font-display text-3xl font-extrabold text-white text-center tracking-wide">
         {t(locale, 'PAUSE_TITLE')}
       </h2>
       <div className="flex flex-col gap-2.5 pt-2">
         <button
           type="button"
           onClick={onResume}
-          className="flex items-center justify-center gap-2 py-3 bg-[#f97316] hover:bg-[#fb923c] text-[#07111e] font-bold text-sm cursor-pointer"
+          className="itb-btn-primary flex items-center justify-center gap-2 py-3 font-display text-lg font-extrabold tracking-wider uppercase cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>{t(locale, 'BTN_RESUME')}</span>
@@ -1084,7 +1084,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onRestartBattle}
-          className="flex items-center justify-center gap-2 py-2.5 bg-[#10263e] hover:bg-[#193859] text-[#eef4f8] font-semibold text-sm border border-[#27496c] cursor-pointer"
+          className="itb-btn-secondary flex items-center justify-center gap-2 py-2.5 font-bold text-sm cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" />
           <span>{t(locale, 'BTN_RESTART')}</span>
@@ -1092,14 +1092,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onReturnMap}
-          className="py-2.5 bg-[#10263e] hover:bg-[#193859] text-[#cbd5e1] font-semibold text-sm border border-[#244160] cursor-pointer"
+          className="itb-btn-secondary py-2.5 font-bold text-sm cursor-pointer"
         >
           {t(locale, 'BTN_TO_MAP')}
         </button>
         <button
           type="button"
           onClick={onReturnTitle}
-          className="py-2.5 bg-[#081320] hover:bg-[#12253a] text-[#9cb4c9] font-semibold text-sm border border-[#1d344c] cursor-pointer"
+          className="py-2.5 bg-[#081320] hover:bg-[#12253a] text-[#9cb4c9] font-bold text-sm border border-[#1d344c] cursor-pointer"
         >
           {t(locale, 'BTN_TO_TITLE')}
         </button>

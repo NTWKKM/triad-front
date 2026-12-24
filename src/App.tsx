@@ -4,6 +4,7 @@ import {
   BattleState,
   CareerProfile,
   Difficulty,
+  EndTurnPlaybackPlan,
   GameCommand,
   GameEvent,
   GameMode,
@@ -13,6 +14,7 @@ import {
   SectorRelicId,
   SquadId,
   ThemeId,
+  TurnRiskAnalysis,
   Vec2i,
 } from './core/types';
 import {
@@ -41,9 +43,15 @@ import {
   tradeCurrency,
   unlockCharacterInCareer,
 } from './core/run';
-import { applyCommand, previewCommand } from './core/resolver';
+import {
+  analyzeTurnOutcome,
+  applyCommand,
+  previewCommand,
+  resolveEndTurnSteps,
+} from './core/resolver';
 import {
   canUnitUseWeapon,
+  getLegalDeployTiles,
   getLegalMoveTiles,
   getLegalWeaponTargets,
   getUnitAt,
@@ -101,6 +109,15 @@ function loadPrefs(): { locale: Locale; ui: UiSettings } {
   };
 }
 
+const EMPTY_TURN_RISK: TurnRiskAnalysis = {
+  exactIntegrityLoss: 0,
+  threatenedStructureKeys: [],
+  friendlyFireHits: [],
+  playerDeaths: [],
+  enemyDeaths: [],
+  structureHits: [],
+};
+
 export const App: React.FC = () => {
   const initialPrefs = useMemo(() => loadPrefs(), []);
   const [locale, setLocale] = useState<Locale>(initialPrefs.locale);
@@ -128,11 +145,15 @@ export const App: React.FC = () => {
   const [lastEvents, setLastEvents] = useState<GameEvent[]>([]);
   const [eventVersion, setEventVersion] = useState<number>(0);
 
+  const [playbackPlan, setPlaybackPlan] = useState<EndTurnPlaybackPlan | null>(null);
+  const [playbackStepIdx, setPlaybackStepIdx] = useState<number>(0);
+
   const [paused, setPaused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [careerOpen, setCareerOpen] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+  const [showAttackOrder, setShowAttackOrder] = useState(true);
 
   // Persist UI preferences
   useEffect(() => {
@@ -152,6 +173,10 @@ export const App: React.FC = () => {
   }, [toastAchievementId]);
 
   const battle: BattleState | null = run?.activeBattle ?? null;
+  const activePlaybackStep = playbackPlan ? playbackPlan.steps[playbackStepIdx] ?? null : null;
+  const displayBattle: BattleState | null = activePlaybackStep
+    ? activePlaybackStep.stateAfter
+    : battle;
 
   // Mirror state machine to document.body.dataset.state
   useEffect(() => {
@@ -176,10 +201,11 @@ export const App: React.FC = () => {
     const players = Object.values(b.units)
       .filter((u) => u.team === 'PLAYER' && u.hp > 0)
       .sort((a, b2) => a.id - b2.id);
-    const ready = players.find((u) => !u.acted) ?? players[0] ?? null;
+    const ready =
+      players.find((u) => !u.acted || Boolean(u.bonusMoveAvailable)) ?? players[0] ?? null;
     if (ready) {
       setSelectedUnitId(ready.id);
-      setActiveMode(!ready.moved ? 'MOVE' : 'WEAPON');
+      setActiveMode(!ready.moved || Boolean(ready.bonusMoveAvailable) ? 'MOVE' : 'WEAPON');
       setSelectedWeaponIndex(0);
       setCursorTile({ ...ready.pos });
     } else {
@@ -268,7 +294,7 @@ export const App: React.FC = () => {
       if (!baseRun) return;
       audioEngine.startBgm();
       audioEngine.playTurnChime();
-      const generated = generateBattle(baseRun, mission);
+      const generated = generateBattle(baseRun, mission, undefined, { enableDeployment: true });
       const nextRun: RunState = {
         ...baseRun,
         activeThemeId: mission.themeId,
@@ -277,6 +303,8 @@ export const App: React.FC = () => {
         pendingRewardMissionId: null,
         pendingBonusEarned: false,
       };
+      setPlaybackPlan(null);
+      setPlaybackStepIdx(0);
       persistRun(nextRun);
       setPaused(false);
       setScreen('BATTLE');
@@ -317,8 +345,15 @@ export const App: React.FC = () => {
         mode,
       });
       const targetMission = fresh.missions.find((m) => m.themeId === themeId) ?? fresh.missions[0];
-      const generated = generateBattle(fresh, targetMission);
+      const waveParam = Number(params.get('wave') ?? '0');
+      if (mode === 'ENDLESS' && waveParam >= 2) {
+        fresh.endlessWave = waveParam;
+      }
+      const enableDeployment = params.get('deploy') !== '0';
+      const generated = generateBattle(fresh, targetMission, undefined, { enableDeployment });
       fresh.activeBattle = generated;
+      setPlaybackPlan(null);
+      setPlaybackStepIdx(0);
       setRun(fresh);
       setSavedRun(fresh);
       setScreen('BATTLE');
@@ -366,17 +401,19 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const dispatchBattleCommand = useCallback(
-    (cmd: GameCommand) => {
-      if (!run || !run.activeBattle || paused) return;
-      const result = applyCommand(run.activeBattle, cmd);
-      if (!result.ok) return;
+  const commitBattleTransition = useCallback(
+    (
+      nextBattle: BattleState,
+      events: GameEvent[],
+      cmd: GameCommand
+    ) => {
+      if (!run) return;
+      if (events.length > 0) {
+        triggerAudioForEvents(events);
+        setLastEvents(events);
+        setEventVersion((v) => v + 1);
+      }
 
-      triggerAudioForEvents(result.events);
-      setLastEvents(result.events);
-      setEventVersion((v) => v + 1);
-
-      const nextBattle = result.state;
       let nextRun: RunState = {
         ...run,
         integrity: nextBattle.integrity,
@@ -553,28 +590,148 @@ export const App: React.FC = () => {
         const u = nextBattle.units[cmd.unitId];
         if (u && u.hp > 0 && canUnitUseWeapon(nextBattle, u)) {
           setActiveMode('WEAPON');
+        } else {
+          selectFirstReadyUnit(nextBattle);
         }
-      } else if (cmd.type === 'USE_WEAPON' || cmd.type === 'REPAIR') {
-        selectFirstReadyUnit(nextBattle);
-      } else if (cmd.type === 'END_TURN' || cmd.type === 'RESET_TURN') {
+      } else if (cmd.type === 'USE_WEAPON') {
+        const u = nextBattle.units[cmd.unitId];
+        if (u && u.hp > 0 && u.bonusMoveAvailable) {
+          setSelectedUnitId(u.id);
+          setActiveMode('MOVE');
+          setCursorTile({ ...u.pos });
+        } else {
+          selectFirstReadyUnit(nextBattle);
+        }
+      } else if (
+        cmd.type === 'REPAIR' ||
+        cmd.type === 'END_TURN' ||
+        cmd.type === 'RESET_TURN' ||
+        cmd.type === 'CONFIRM_DEPLOYMENT'
+      ) {
         selectFirstReadyUnit(nextBattle);
       } else if (cmd.type === 'UNDO_MOVE') {
         setActiveMode('MOVE');
+      } else if (cmd.type === 'REPOSITION_UNIT') {
+        const u = nextBattle.units[cmd.unitId];
+        if (u) setCursorTile({ ...u.pos });
       }
     },
-    [run, paused, triggerAudioForEvents, persistRun, selectFirstReadyUnit]
+    [run, triggerAudioForEvents, persistRun, selectFirstReadyUnit]
   );
 
+  const skipPlayback = useCallback(() => {
+    if (!playbackPlan) return;
+    const finalState = playbackPlan.finalState;
+    setPlaybackPlan(null);
+    setPlaybackStepIdx(0);
+    commitBattleTransition(finalState, [], { type: 'END_TURN' });
+  }, [playbackPlan, commitBattleTransition]);
+
+  // Step-by-step End-Turn Playback timer (scaled by uiSettings.animSpeed)
+  useEffect(() => {
+    if (!playbackPlan || paused) return;
+    const step = playbackPlan.steps[playbackStepIdx];
+    if (!step) {
+      const finalState = playbackPlan.finalState;
+      setPlaybackPlan(null);
+      setPlaybackStepIdx(0);
+      commitBattleTransition(finalState, [], { type: 'END_TURN' });
+      return;
+    }
+
+    const delay = Math.max(
+      140,
+      Math.round(step.durationMs / Math.max(0.5, uiSettings.animSpeed))
+    );
+    const timer = window.setTimeout(() => {
+      if (playbackStepIdx + 1 < playbackPlan.steps.length) {
+        const nextIdx = playbackStepIdx + 1;
+        const nextStep = playbackPlan.steps[nextIdx];
+        setPlaybackStepIdx(nextIdx);
+        if (nextStep.events.length > 0) {
+          triggerAudioForEvents(nextStep.events);
+          setLastEvents(nextStep.events);
+          setEventVersion((v) => v + 1);
+        }
+      } else {
+        const finalState = playbackPlan.finalState;
+        setPlaybackPlan(null);
+        setPlaybackStepIdx(0);
+        commitBattleTransition(finalState, [], { type: 'END_TURN' });
+      }
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    playbackPlan,
+    playbackStepIdx,
+    paused,
+    uiSettings.animSpeed,
+    triggerAudioForEvents,
+    commitBattleTransition,
+  ]);
+
+  const dispatchBattleCommand = useCallback(
+    (cmd: GameCommand) => {
+      if (!run || !run.activeBattle || paused || playbackPlan) return;
+
+      // Step-by-step playback for END_TURN (instant if animSpeed >= 8)
+      if (cmd.type === 'END_TURN' && run.activeBattle.phase === 'PLAYER_TURN') {
+        const plan = resolveEndTurnSteps(run.activeBattle);
+        if (uiSettings.animSpeed >= 8 || plan.steps.length === 0) {
+          commitBattleTransition(plan.finalState, plan.allEvents, cmd);
+        } else {
+          setPlaybackPlan(plan);
+          setPlaybackStepIdx(0);
+          const firstEvents = plan.steps[0].events;
+          if (firstEvents.length > 0) {
+            triggerAudioForEvents(firstEvents);
+            setLastEvents(firstEvents);
+            setEventVersion((v) => v + 1);
+          }
+        }
+        return;
+      }
+
+      const result = applyCommand(run.activeBattle, cmd);
+      if (!result.ok) return;
+      commitBattleTransition(result.state, result.events, cmd);
+    },
+    [
+      run,
+      paused,
+      playbackPlan,
+      uiSettings.animSpeed,
+      commitBattleTransition,
+      triggerAudioForEvents,
+    ]
+  );
+
+  const turnRisk = useMemo<TurnRiskAnalysis>(() => {
+    if (!displayBattle || displayBattle.phase !== 'PLAYER_TURN') return EMPTY_TURN_RISK;
+    return analyzeTurnOutcome(displayBattle);
+  }, [displayBattle]);
+
   const legalTiles = useMemo<Vec2i[]>(() => {
-    if (!battle || battle.phase !== 'PLAYER_TURN' || selectedUnitId === null) return [];
+    if (!battle || playbackPlan || selectedUnitId === null) return [];
+    if (battle.phase === 'DEPLOYMENT') {
+      return getLegalDeployTiles(battle, selectedUnitId);
+    }
+    if (battle.phase !== 'PLAYER_TURN') return [];
     if (activeMode === 'MOVE') {
       return getLegalMoveTiles(battle, selectedUnitId);
     }
     return getLegalWeaponTargets(battle, selectedUnitId, selectedWeaponIndex);
-  }, [battle, selectedUnitId, activeMode, selectedWeaponIndex]);
+  }, [battle, playbackPlan, selectedUnitId, activeMode, selectedWeaponIndex]);
 
   const preview = useMemo<PreviewOverlay | null>(() => {
-    if (!battle || battle.phase !== 'PLAYER_TURN' || selectedUnitId === null || activeMode !== 'WEAPON') {
+    if (
+      !battle ||
+      playbackPlan ||
+      battle.phase !== 'PLAYER_TURN' ||
+      selectedUnitId === null ||
+      activeMode !== 'WEAPON'
+    ) {
       return null;
     }
     const focusTile = hoveredTile ?? cursorTile;
@@ -594,18 +751,56 @@ export const App: React.FC = () => {
       target: focusTile,
     });
     if (!res.ok) return null;
+    const previewRisk =
+      res.state.phase === 'PLAYER_TURN' ? analyzeTurnOutcome(res.state) : EMPTY_TURN_RISK;
     return {
       afterState: res.state,
       events: res.events,
       targetTile: focusTile,
       weaponDelivery: wpn.delivery,
+      previewRisk,
+      currentRisk: turnRisk,
     };
-  }, [battle, selectedUnitId, activeMode, selectedWeaponIndex, hoveredTile, cursorTile, legalTiles]);
+  }, [
+    battle,
+    playbackPlan,
+    selectedUnitId,
+    activeMode,
+    selectedWeaponIndex,
+    hoveredTile,
+    cursorTile,
+    legalTiles,
+    turnRisk,
+  ]);
 
   const handleTileClick = useCallback(
     (pos: Vec2i) => {
-      if (!battle || battle.phase !== 'PLAYER_TURN' || paused) return;
+      if (!battle || paused || playbackPlan) return;
       setCursorTile(pos);
+
+      if (battle.phase === 'DEPLOYMENT') {
+        const clickedUnit = getUnitAt(battle, pos);
+        if (clickedUnit && clickedUnit.team === 'PLAYER' && clickedUnit.hp > 0) {
+          if (selectedUnitId !== null && selectedUnitId !== clickedUnit.id) {
+            dispatchBattleCommand({
+              type: 'REPOSITION_UNIT',
+              unitId: selectedUnitId,
+              to: pos,
+            });
+          } else {
+            audioEngine.playSelect();
+            setSelectedUnitId(clickedUnit.id);
+          }
+          return;
+        }
+        const isLegalDeploy = legalTiles.some((p) => p.x === pos.x && p.y === pos.y);
+        if (isLegalDeploy && selectedUnitId !== null) {
+          dispatchBattleCommand({ type: 'REPOSITION_UNIT', unitId: selectedUnitId, to: pos });
+        }
+        return;
+      }
+
+      if (battle.phase !== 'PLAYER_TURN') return;
 
       const isLegal = legalTiles.some((p) => p.x === pos.x && p.y === pos.y);
       if (isLegal && selectedUnitId !== null) {
@@ -627,11 +822,24 @@ export const App: React.FC = () => {
       if (clickedUnit && clickedUnit.team === 'PLAYER' && clickedUnit.hp > 0) {
         audioEngine.playSelect();
         setSelectedUnitId(clickedUnit.id);
-        setActiveMode(!clickedUnit.moved && !clickedUnit.acted ? 'MOVE' : 'WEAPON');
+        setActiveMode(
+          (!clickedUnit.moved && !clickedUnit.acted) || Boolean(clickedUnit.bonusMoveAvailable)
+            ? 'MOVE'
+            : 'WEAPON'
+        );
         setSelectedWeaponIndex(0);
       }
     },
-    [battle, paused, legalTiles, selectedUnitId, activeMode, selectedWeaponIndex, dispatchBattleCommand]
+    [
+      battle,
+      paused,
+      playbackPlan,
+      legalTiles,
+      selectedUnitId,
+      activeMode,
+      selectedWeaponIndex,
+      dispatchBattleCommand,
+    ]
   );
 
   const handleRightClick = useCallback(() => {
@@ -708,6 +916,15 @@ export const App: React.FC = () => {
 
       if (paused || run?.status !== 'IN_PROGRESS') return;
 
+      // During step-by-step Enemy Playback: Space/Enter skips cleanly
+      if (playbackPlan) {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          skipPlayback();
+        }
+        return;
+      }
+
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         setHoveredTile(null);
@@ -724,6 +941,9 @@ export const App: React.FC = () => {
         e.preventDefault();
         setHoveredTile(null);
         setCursorTile((c) => ({ x: Math.min(7, c.x + 1), y: c.y }));
+      } else if (e.key === 'Enter' && battle.phase === 'DEPLOYMENT') {
+        e.preventDefault();
+        dispatchBattleCommand({ type: 'CONFIRM_DEPLOYMENT' });
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         handleTileClick(cursorTile);
@@ -735,22 +955,26 @@ export const App: React.FC = () => {
         if (pick) {
           audioEngine.playSelect();
           setSelectedUnitId(pick.id);
-          setActiveMode(!pick.moved && !pick.acted ? 'MOVE' : 'WEAPON');
+          setActiveMode(
+            (!pick.moved && !pick.acted) || Boolean(pick.bonusMoveAvailable) ? 'MOVE' : 'WEAPON'
+          );
           setSelectedWeaponIndex(0);
           setCursorTile({ ...pick.pos });
         }
-      } else if (e.key === 'q' || e.key === 'Q') {
+      } else if (battle.phase === 'PLAYER_TURN' && (e.key === 'q' || e.key === 'Q')) {
         setActiveMode('WEAPON');
         setSelectedWeaponIndex(0);
-      } else if (e.key === 'e' || e.key === 'E') {
+      } else if (battle.phase === 'PLAYER_TURN' && (e.key === 'e' || e.key === 'E')) {
         setActiveMode('WEAPON');
         setSelectedWeaponIndex(1);
-      } else if (e.key === 'z' || e.key === 'Z') {
+      } else if (battle.phase === 'PLAYER_TURN' && (e.key === 'z' || e.key === 'Z')) {
         dispatchBattleCommand({ type: 'UNDO_MOVE' });
-      } else if (e.key === 'r' || e.key === 'R') {
+      } else if (battle.phase === 'PLAYER_TURN' && (e.key === 'r' || e.key === 'R')) {
         dispatchBattleCommand({ type: 'RESET_TURN' });
-      } else if (e.key === 't' || e.key === 'T') {
+      } else if (battle.phase === 'PLAYER_TURN' && (e.key === 't' || e.key === 'T')) {
         dispatchBattleCommand({ type: 'END_TURN' });
+      } else if (e.key === 'o' || e.key === 'O') {
+        setShowAttackOrder((v) => !v);
       }
     };
 
@@ -764,11 +988,13 @@ export const App: React.FC = () => {
     savedRun,
     battle,
     paused,
+    playbackPlan,
     run?.status,
     cursorTile,
     continueOperation,
     handleTileClick,
     dispatchBattleCommand,
+    skipPlayback,
   ]);
 
   // Full Controller (Gamepad API) integration
@@ -1057,10 +1283,10 @@ export const App: React.FC = () => {
         />
       )}
 
-      {screen === 'BATTLE' && run && battle && (
+      {screen === 'BATTLE' && run && displayBattle && (
         <div className="relative w-full h-full">
           <BoardCanvas
-            state={battle}
+            state={displayBattle}
             locale={locale}
             selectedUnitId={selectedUnitId}
             activeMode={activeMode}
@@ -1068,6 +1294,8 @@ export const App: React.FC = () => {
             hoveredTile={hoveredTile}
             cursorTile={cursorTile}
             preview={preview}
+            activePlaybackActorId={activePlaybackStep?.actorId ?? null}
+            showAttackOrder={showAttackOrder}
             lastEvents={lastEvents}
             eventVersion={eventVersion}
             animSpeed={uiSettings.animSpeed}
@@ -1078,21 +1306,36 @@ export const App: React.FC = () => {
           />
 
           <BattleHud
-            state={battle}
+            state={displayBattle}
             missionNameKey={activeMission?.nameKey ?? 'MISSION_SALT_1_NAME'}
             locale={locale}
             selectedUnitId={selectedUnitId}
             activeMode={activeMode}
             selectedWeaponIndex={selectedWeaponIndex}
             hoveredTile={hoveredTile ?? cursorTile}
+            turnRisk={turnRisk}
+            previewRisk={preview?.previewRisk ?? null}
+            previewEvents={preview?.events ?? null}
+            playbackLabel={
+              activePlaybackStep
+                ? locale === 'th'
+                  ? activePlaybackStep.labelTh
+                  : activePlaybackStep.labelEn
+                : null
+            }
+            showAttackOrder={showAttackOrder}
+            onToggleAttackOrder={() => setShowAttackOrder((v) => !v)}
             muted={audioSettings.muted}
             gamepadConnected={gamepadConnected}
             tutorialStep={tutorialStep}
             onSelectUnit={(uid) => {
+              if (playbackPlan) return;
               audioEngine.playSelect();
               setSelectedUnitId(uid);
-              const u = battle.units[uid];
-              setActiveMode(u && !u.moved && !u.acted ? 'MOVE' : 'WEAPON');
+              const u = displayBattle.units[uid];
+              setActiveMode(
+                u && ((!u.moved && !u.acted) || Boolean(u.bonusMoveAvailable)) ? 'MOVE' : 'WEAPON'
+              );
               setSelectedWeaponIndex(0);
               if (u) setCursorTile({ ...u.pos });
             }}
@@ -1113,6 +1356,8 @@ export const App: React.FC = () => {
             onUndoMove={() => dispatchBattleCommand({ type: 'UNDO_MOVE' })}
             onResetTurn={() => dispatchBattleCommand({ type: 'RESET_TURN' })}
             onEndTurn={() => dispatchBattleCommand({ type: 'END_TURN' })}
+            onConfirmDeployment={() => dispatchBattleCommand({ type: 'CONFIRM_DEPLOYMENT' })}
+            onSkipPlayback={skipPlayback}
             onToggleMute={() => {
               audioEngine.toggleMute();
               setAudioSettings(audioEngine.getSettings());

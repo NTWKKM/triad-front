@@ -10,9 +10,16 @@ import {
   TileState,
   UnitState,
 } from './types';
-import { applyCommand, previewCommand } from './resolver';
+import {
+  analyzeTurnOutcome,
+  applyCommand,
+  assignEnemyTraitsForMutators,
+  previewCommand,
+  resolveEndTurnSteps,
+} from './resolver';
 import { hashBattleState, SeededRng } from './rng';
 import {
+  getLegalDeployTiles,
   getLegalMoveTiles,
   getLegalWeaponTargets,
   getTile,
@@ -46,6 +53,7 @@ import {
 import {
   aggregateRemnantEffects,
   ALL_ANCIENT_REMNANT_IDS,
+  ALL_MAP_ARCHETYPES,
   ANCIENT_REMNANTS,
   getRarityLabel,
   getRemnantDesc,
@@ -766,5 +774,341 @@ test('Endless Mode: escalating enemy waves, boss cadence, uncapped leveling, max
   assert.ok(achRes.career.unlockedAchievements.includes('cosmic_awakening'));
   assert.equal(achRes.career.bestEndlessWave, 10);
 });
+
+test('Rule-Bending Synergies: All 8 remnant synergy archetypes trigger cleanly in combat', () => {
+  const findRemnant = (pred: (e: (typeof ANCIENT_REMNANTS)[string]['effects']) => boolean) => {
+    const id = ALL_ANCIENT_REMNANT_IDS.find((rid) => pred(ANCIENT_REMNANTS[rid].effects));
+    assert.ok(id, 'Expected at least one remnant matching synergy predicate');
+    return id!;
+  };
+
+  // 1. Overkill Splash (extra damage past kill splashes to orthogonal neighbors)
+  const overkillId = findRemnant((e) => (e.overkillSplashDmg ?? 0) > 0);
+  const b1 = makeBlankBattle();
+  b1.activeRemnants = [overkillId];
+  const p1 = addUnit(b1, {
+    team: 'PLAYER',
+    x: 2,
+    y: 3,
+    weapons: [{ weaponId: 'hydraulic_ram', upgradedDmg: 3, upgradedPush: 0 }], // 5 dmg
+  });
+  const e1 = addUnit(b1, { team: 'ENEMY', x: 3, y: 3, hp: 2, maxHp: 2 });
+  const neighbor1 = addUnit(b1, { team: 'ENEMY', x: 3, y: 2, hp: 5, maxHp: 5 });
+  const r1 = applyCommand(b1, { type: 'USE_WEAPON', unitId: p1.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(r1.state.units[e1.id].hp, 0);
+  assert.ok(r1.state.units[neighbor1.id].hp < 5, 'Overkill splash should damage adjacent enemy');
+  assert.ok(r1.events.some((ev) => ev.type === 'SYNERGY_TRIGGERED' && ev.kind === 'OVERKILL_SPLASH'));
+
+  // 2. Push Leaves Hazard Trail
+  const trailId = findRemnant((e) => Boolean(e.pushLeavesHazard));
+  const b2 = makeBlankBattle();
+  b2.activeRemnants = [trailId];
+  const p2 = addUnit(b2, { team: 'PLAYER', x: 2, y: 3 });
+  addUnit(b2, { team: 'ENEMY', x: 3, y: 3, hp: 6, maxHp: 6 });
+  const r2 = applyCommand(b2, { type: 'USE_WEAPON', unitId: p2.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(getTile(r2.state, { x: 3, y: 3 })!.hazard, ANCIENT_REMNANTS[trailId].effects.pushLeavesHazard);
+
+  // 3. Universal Domino Bump
+  const dominoId = findRemnant((e) => Boolean(e.bumpChainsDomino));
+  const b3 = makeBlankBattle();
+  b3.activeRemnants = [dominoId];
+  const p3 = addUnit(b3, { team: 'PLAYER', x: 1, y: 3 });
+  addUnit(b3, { team: 'ENEMY', x: 2, y: 3, hp: 6, maxHp: 6 });
+  const back3 = addUnit(b3, { team: 'ENEMY', x: 3, y: 3, hp: 6, maxHp: 6 });
+  const r3 = applyCommand(b3, { type: 'USE_WEAPON', unitId: p3.id, weaponIndex: 0, target: { x: 2, y: 3 } });
+  assert.deepEqual(r3.state.units[back3.id].pos, { x: 4, y: 3 }, 'Domino remnant should push collided enemy');
+
+  // 4. Kill -> Re-Move (bonusMoveAvailable after kill lets unit move even after acting)
+  const reMoveId = findRemnant((e) => Boolean(e.killGrantsBonusMove));
+  const b4 = makeBlankBattle();
+  b4.activeRemnants = [reMoveId];
+  const p4 = addUnit(b4, { team: 'PLAYER', x: 2, y: 3, moveRange: 3 });
+  addUnit(b4, { team: 'ENEMY', x: 3, y: 3, hp: 2, maxHp: 2 });
+  const r4 = applyCommand(b4, { type: 'USE_WEAPON', unitId: p4.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(r4.state.units[p4.id].acted, true);
+  assert.equal(r4.state.units[p4.id].bonusMoveAvailable, true);
+  const postKillMoves = getLegalMoveTiles(r4.state, p4.id);
+  assert.ok(postKillMoves.length > 0, 'Unit with bonusMoveAvailable must have legal move tiles');
+  const r4Move = applyCommand(r4.state, { type: 'MOVE', unitId: p4.id, to: postKillMoves[0] });
+  assert.equal(r4Move.ok, true);
+  assert.equal(r4Move.state.units[p4.id].bonusMoveAvailable, false);
+
+  // 5. Status Spread on Death
+  const spreadId = findRemnant((e) => Boolean(e.statusSpreadOnDeath));
+  const b5 = makeBlankBattle();
+  b5.activeRemnants = [spreadId];
+  const p5 = addUnit(b5, { team: 'PLAYER', x: 2, y: 3 });
+  addUnit(b5, { team: 'ENEMY', x: 3, y: 3, hp: 2, maxHp: 2, statuses: STATUS_ACID });
+  const nearby5 = addUnit(b5, { team: 'ENEMY', x: 3, y: 4, hp: 5, maxHp: 5, statuses: 0 });
+  const r5 = applyCommand(b5, { type: 'USE_WEAPON', unitId: p5.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.notEqual(r5.state.units[nearby5.id].statuses & STATUS_ACID, 0, 'Acid should spread on enemy death');
+
+  // 6. Friendly Fire Amplifier (+bonus damage when enemy hits another enemy)
+  const ffId = findRemnant((e) => (e.friendlyFireBonusDmg ?? 0) > 0);
+  const b6 = makeBlankBattle();
+  b6.activeRemnants = [ffId];
+  addUnit(b6, { team: 'PLAYER', x: 0, y: 7 });
+  const shooter = addUnit(b6, {
+    team: 'ENEMY',
+    x: 3,
+    y: 2,
+    hp: 4,
+    maxHp: 4,
+    intent: { weaponId: 'enemy_claw', relativeTarget: { x: 0, y: 1 }, dir: { x: 0, y: 1 } },
+  });
+  const victim = addUnit(b6, { team: 'ENEMY', x: 3, y: 3, hp: 6, maxHp: 6 });
+  b6.enemyOrder = [shooter.id, victim.id];
+  const r6 = applyCommand(b6, { type: 'END_TURN' });
+  const bonusFf = ANCIENT_REMNANTS[ffId].effects.friendlyFireBonusDmg ?? 0;
+  assert.equal(r6.state.units[victim.id].hp, 6 - (2 + bonusFf));
+
+  // 7. Swap Ambush (Swap applies Acid to swapped enemy)
+  const swapId = findRemnant((e) => Boolean(e.swapAppliesAcid));
+  const b7 = makeBlankBattle();
+  b7.activeRemnants = [swapId];
+  const p7 = addUnit(b7, {
+    team: 'PLAYER',
+    x: 2,
+    y: 3,
+    weapons: [{ weaponId: 'phase_tow', upgradedDmg: 0, upgradedPush: 0 }],
+  });
+  const e7 = addUnit(b7, { team: 'ENEMY', x: 4, y: 3, hp: 4, maxHp: 4 });
+  const r7 = applyCommand(b7, { type: 'USE_WEAPON', unitId: p7.id, weaponIndex: 0, target: { x: 4, y: 3 } });
+  assert.notEqual(r7.state.units[e7.id].statuses & STATUS_ACID, 0, 'Swapped enemy should receive Acid');
+
+  // 8. Shield Reflect (Blocked shield hit reflects damage back to attacker)
+  const reflectId = findRemnant((e) => (e.shieldReflectDmg ?? 0) > 0);
+  const b8 = makeBlankBattle();
+  b8.activeRemnants = [reflectId];
+  const p8 = addUnit(b8, { team: 'PLAYER', x: 3, y: 3, hp: 4, maxHp: 4, shield: true });
+  const att8 = addUnit(b8, {
+    team: 'ENEMY',
+    x: 3,
+    y: 2,
+    hp: 5,
+    maxHp: 5,
+    intent: { weaponId: 'enemy_claw', relativeTarget: { x: 0, y: 1 }, dir: { x: 0, y: 1 } },
+  });
+  b8.enemyOrder = [att8.id];
+  const r8 = applyCommand(b8, { type: 'END_TURN' });
+  const reflectAmt = ANCIENT_REMNANTS[reflectId].effects.shieldReflectDmg ?? 0;
+  assert.equal(r8.state.units[p8.id].shield, false);
+  assert.equal(r8.state.units[att8.id].hp, 5 - reflectAmt);
+});
+
+test('Battle Mutators & Enemy Counter-Traits: All 6 mutators enforce mechanical counterplay', () => {
+  // 1. IRON_ANCHORS: Alpha enemy resists 1 tile of push
+  const b1 = makeBlankBattle();
+  b1.mutators = ['IRON_ANCHORS'];
+  const p1 = addUnit(b1, { team: 'PLAYER', x: 2, y: 3 });
+  const e1 = addUnit(b1, { team: 'ENEMY', x: 3, y: 3, hp: 6, maxHp: 6, isAlpha: true });
+  e1.traits = assignEnemyTraitsForMutators(b1.mutators, true, false);
+  assert.ok(e1.traits.includes('ANCHORED'));
+  const r1 = applyCommand(b1, { type: 'USE_WEAPON', unitId: p1.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.deepEqual(r1.state.units[e1.id].pos, { x: 3, y: 3 }, '1-tile push should be resisted by ANCHORED');
+  assert.ok(r1.events.some((ev) => ev.type === 'MUTATOR_TRIGGERED' && ev.kind === 'ANCHORED_RESIST'));
+
+  // 2. REACTIVE_CARAPACE: Surviving first weapon hit grants Energy Shield
+  const b2 = makeBlankBattle();
+  b2.mutators = ['REACTIVE_CARAPACE'];
+  const p2 = addUnit(b2, { team: 'PLAYER', x: 2, y: 3 });
+  const e2 = addUnit(b2, { team: 'ENEMY', x: 3, y: 3, hp: 5, maxHp: 5 });
+  e2.traits = assignEnemyTraitsForMutators(b2.mutators, false, false);
+  const r2 = applyCommand(b2, { type: 'USE_WEAPON', unitId: p2.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(r2.state.units[e2.id].shield, true);
+  assert.equal(r2.state.units[e2.id].reactiveShieldUsed, true);
+
+  // 3. OVERCLOCKED_SWARM: Surviving damage permanently adds +1 enrageBonus
+  const b3 = makeBlankBattle();
+  b3.mutators = ['OVERCLOCKED_SWARM'];
+  const p3 = addUnit(b3, { team: 'PLAYER', x: 2, y: 3 });
+  const e3 = addUnit(b3, { team: 'ENEMY', x: 3, y: 3, hp: 5, maxHp: 5 });
+  e3.traits = assignEnemyTraitsForMutators(b3.mutators, false, false);
+  const r3 = applyCommand(b3, { type: 'USE_WEAPON', unitId: p3.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(r3.state.units[e3.id].enrageBonus, 1);
+
+  // 4. VOLATILE_CORES: Spawned enemy explodes on death
+  const b4 = makeBlankBattle();
+  b4.mutators = ['VOLATILE_CORES'];
+  const p4 = addUnit(b4, { team: 'PLAYER', x: 2, y: 3 });
+  const e4 = addUnit(b4, { team: 'ENEMY', x: 3, y: 3, hp: 2, maxHp: 2, explodeOnDeath: true });
+  const bystander = addUnit(b4, { team: 'ENEMY', x: 3, y: 4, hp: 5, maxHp: 5 });
+  const r4 = applyCommand(b4, { type: 'USE_WEAPON', unitId: p4.id, weaponIndex: 0, target: { x: 3, y: 3 } });
+  assert.equal(r4.state.units[e4.id].hp, 0);
+  assert.ok(r4.state.units[bystander.id].hp < 5, 'Volatile core death should damage neighbor');
+
+  // 5. CORROSIVE_FALLOUT: Cracking/destroying mountain or structure spills Acid nearby
+  const b5 = makeBlankBattle();
+  b5.mutators = ['CORROSIVE_FALLOUT'];
+  const p5 = addUnit(b5, { team: 'PLAYER', x: 1, y: 3 });
+  addUnit(b5, { team: 'ENEMY', x: 2, y: 3, hp: 6, maxHp: 6 });
+  getTile(b5, { x: 3, y: 3 })!.terrain = 'CRACKED_MOUNTAIN';
+  const r5 = applyCommand(b5, { type: 'USE_WEAPON', unitId: p5.id, weaponIndex: 0, target: { x: 2, y: 3 } });
+  const acidTiles = r5.state.tiles.filter((t) => t.hazard === 'ACID');
+  assert.ok(acidTiles.length > 0, 'Destroyed mountain under CORROSIVE_FALLOUT should spill Acid');
+
+  // 6. HIGH_TIDE: Generates at least 2 environmental hazard telegraphs on next turn
+  const b6 = makeBlankBattle();
+  b6.mutators = ['HIGH_TIDE'];
+  addUnit(b6, { team: 'PLAYER', x: 1, y: 6 });
+  const r6 = applyCommand(b6, { type: 'END_TURN' });
+  assert.ok(r6.state.envTelegraphs.length >= 2, `HIGH_TIDE should spawn >=2 env hazards, got ${r6.state.envTelegraphs.length}`);
+});
+
+test('Coordinated Enemy AI spreads pressure across structures instead of overkilling doomed 1-HP structure', () => {
+  const b = makeBlankBattle();
+  addUnit(b, { team: 'PLAYER', x: 0, y: 7 });
+  const st1 = getTile(b, { x: 3, y: 3 })!;
+  st1.structureHp = 1;
+  st1.structureMaxHp = 2;
+  st1.structureKind = 'SIGNAL_TOWER';
+  const st2 = getTile(b, { x: 5, y: 3 })!;
+  st2.structureHp = 2;
+  st2.structureMaxHp = 2;
+  st2.structureKind = 'RELAY';
+
+  const e1 = addUnit(b, {
+    team: 'ENEMY',
+    x: 4,
+    y: 2,
+    moveRange: 3,
+    weapons: [{ weaponId: 'enemy_claw', upgradedDmg: 0, upgradedPush: 0 }],
+  });
+  const e2 = addUnit(b, {
+    team: 'ENEMY',
+    x: 4,
+    y: 1,
+    moveRange: 3,
+    weapons: [{ weaponId: 'enemy_claw', upgradedDmg: 0, upgradedPush: 0 }],
+  });
+
+  b.phase = 'DEPLOYMENT';
+  const planned = applyCommand(b, { type: 'CONFIRM_DEPLOYMENT' });
+  assert.equal(planned.ok, true);
+  const pe1 = planned.state.units[e1.id];
+  const pe2 = planned.state.units[e2.id];
+  const r1 = resolveEnemyIntentImpact(planned.state, pe1);
+  const r2 = resolveEnemyIntentImpact(planned.state, pe2);
+  assert.ok(r1.impact && r2.impact);
+  assert.notDeepEqual(
+    r1.impact,
+    r2.impact,
+    'Second enemy should spread to the second structure instead of overkilling the doomed 1-HP structure'
+  );
+});
+
+test('Deployment Phase (Turn 0): Reposition/Swap allies and Confirm Formation locks Turn 1 with enemy intents', () => {
+  const run = createNewRun(31337, { squadId: 'salt_salvage', mode: 'ENDLESS' });
+  const b = generateBattle(run, run.missions[0], 31337, { enableDeployment: true });
+  assert.equal(b.phase, 'DEPLOYMENT');
+  const enemiesBefore = Object.values(b.units).filter((u) => u.team === 'ENEMY');
+  assert.ok(enemiesBefore.every((e) => e.intent === null), 'Enemies must not have locked intents before deployment confirms');
+
+  const players = Object.values(b.units).filter((u) => u.team === 'PLAYER');
+  const u0 = players[0];
+  const u1 = players[1];
+  const deployTiles = getLegalDeployTiles(b, u0.id);
+  assert.ok(deployTiles.length > 0);
+  assert.ok(deployTiles.every((p) => p.y >= 4));
+
+  // Move u0 to an empty deploy tile
+  const emptyTarget = deployTiles.find((p) => !getUnitAt(b, p))!;
+  const moved = applyCommand(b, { type: 'REPOSITION_UNIT', unitId: u0.id, to: emptyTarget });
+  assert.equal(moved.ok, true);
+  assert.deepEqual(moved.state.units[u0.id].pos, emptyTarget);
+
+  // Swap u0 and u1
+  const origPos0 = { ...moved.state.units[u0.id].pos };
+  const origPos1 = { ...moved.state.units[u1.id].pos };
+  const swapped = applyCommand(moved.state, { type: 'REPOSITION_UNIT', unitId: u0.id, to: origPos1 });
+  assert.equal(swapped.ok, true);
+  assert.deepEqual(swapped.state.units[u0.id].pos, origPos1);
+  assert.deepEqual(swapped.state.units[u1.id].pos, origPos0);
+
+  // Confirm Deployment transitions to PLAYER_TURN and plans enemy intents
+  const confirmed = applyCommand(swapped.state, { type: 'CONFIRM_DEPLOYMENT' });
+  assert.equal(confirmed.ok, true);
+  assert.equal(confirmed.state.phase, 'PLAYER_TURN');
+  const plannedEnemies = Object.values(confirmed.state.units).filter(
+    (u) => u.team === 'ENEMY' && u.intent !== null
+  );
+  assert.ok(plannedEnemies.length > 0, 'Enemies should have planned intents immediately after deployment');
+});
+
+test('Map Archetypes: All 4 archetypes generate valid, non-overlapping layouts with 4 structures', () => {
+  const seenArchetypes = new Set<string>();
+  const run = createNewRun(8888, { squadId: 'salt_salvage' });
+  for (let i = 0; i < 24; i++) {
+    const mission = run.missions[i % run.missions.length];
+    const b = generateBattle(run, mission, 1000 + i * 37);
+    assert.ok(b.mapArchetype && ALL_MAP_ARCHETYPES.includes(b.mapArchetype));
+    seenArchetypes.add(b.mapArchetype);
+    const structures = b.tiles.filter((t) => t.structureHp > 0);
+    assert.equal(structures.length, 4, `Expected 4 structures for ${b.mapArchetype}`);
+    const occupied = new Set<string>();
+    for (const u of Object.values(b.units)) {
+      const k = `${u.pos.x},${u.pos.y}`;
+      assert.ok(!occupied.has(k), `Overlapping unit at ${k} in ${b.mapArchetype}`);
+      occupied.add(k);
+    }
+  }
+  assert.equal(seenArchetypes.size, 4, 'All 4 map archetypes should appear across seeds');
+});
+
+test('Exact Turn Risk Analysis & Step-by-Step End-Turn Playback parity with applyCommand(END_TURN)', () => {
+  // 1. analyzeTurnOutcome accurately detects structure damage & Friendly Fire
+  const b = makeBlankBattle();
+  addUnit(b, { team: 'PLAYER', x: 0, y: 7 });
+  const st = getTile(b, { x: 2, y: 4 })!;
+  st.structureHp = 2;
+  st.structureMaxHp = 2;
+  st.structureKind = 'SIGNAL_TOWER';
+
+  const eGrid = addUnit(b, {
+    team: 'ENEMY',
+    x: 2,
+    y: 3,
+    hp: 4,
+    maxHp: 4,
+    intent: { weaponId: 'enemy_claw', relativeTarget: { x: 0, y: 1 }, dir: { x: 0, y: 1 } },
+  });
+  const eShooter = addUnit(b, {
+    team: 'ENEMY',
+    x: 5,
+    y: 2,
+    hp: 4,
+    maxHp: 4,
+    intent: { weaponId: 'enemy_claw', relativeTarget: { x: 0, y: 1 }, dir: { x: 0, y: 1 } },
+  });
+  const eVictim = addUnit(b, { team: 'ENEMY', x: 5, y: 3, hp: 3, maxHp: 3 });
+  b.enemyOrder = [eGrid.id, eShooter.id, eVictim.id];
+
+  const risk = analyzeTurnOutcome(b);
+  assert.equal(risk.exactIntegrityLoss, 2);
+  assert.equal(risk.friendlyFireHits.length, 1);
+  assert.equal(risk.friendlyFireHits[0].victimId, eVictim.id);
+
+  // Shielding the structure reduces exactIntegrityLoss to 0
+  st.structureShield = true;
+  const shieldedRisk = analyzeTurnOutcome(b);
+  assert.equal(shieldedRisk.exactIntegrityLoss, 0);
+
+  // 2. resolveEndTurnSteps() finalState hash === applyCommand(END_TURN) hash across 12 seeded battles
+  const run = createNewRun(54321, { squadId: 'kiln_wardens', mode: 'ENDLESS' });
+  run.endlessWave = 4;
+  for (let seed = 10; seed < 22; seed++) {
+    const gen = generateBattle(run, run.missions[seed % run.missions.length], seed * 101);
+    const direct = applyCommand(gen, { type: 'END_TURN' });
+    const playback = resolveEndTurnSteps(gen);
+    assert.equal(direct.ok, true);
+    assert.ok(playback.steps.length >= 1);
+    assert.equal(
+      hashBattleState(playback.finalState),
+      hashBattleState(direct.state),
+      `Step-by-step playback drifted from applyCommand(END_TURN) on seed ${seed}`
+    );
+  }
+});
+
 
 

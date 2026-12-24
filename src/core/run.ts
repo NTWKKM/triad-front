@@ -1,10 +1,12 @@
 import {
   AncientRemnantId,
+  BattleMutatorId,
   BattleState,
   BonusObjectiveKind,
   CareerProfile,
   Difficulty,
   GameMode,
+  MapArchetype,
   MissionNode,
   RunState,
   SquadId,
@@ -14,6 +16,7 @@ import {
   UnitState,
 } from './types';
 import {
+  ALL_MAP_ARCHETYPES,
   ANCIENT_REMNANTS,
   BIOMES,
   ENEMY_DEFS,
@@ -24,10 +27,11 @@ import {
   STARTER_UNLOCKED_UNIT_IDS,
   WEAPONS,
   aggregateRemnantEffects,
+  rollBattleMutators,
   rollWeightedRemnants,
 } from '../data/content';
 import { SeededRng } from './rng';
-import { planAllEnemiesAndNextSpawns } from './resolver';
+import { assignEnemyTraitsForMutators, planAllEnemiesAndNextSpawns } from './resolver';
 
 const SAVE_STORAGE_KEY = 'salt_and_signal_save_v3';
 const CAREER_STORAGE_KEY = 'salt_and_signal_career_v2';
@@ -730,13 +734,21 @@ export function awardPostBattleShards(
   };
 }
 
+export interface GenerateBattleOptions {
+  enableDeployment?: boolean;
+  forceArchetype?: MapArchetype;
+  forceMutators?: BattleMutatorId[];
+}
+
 /**
- * Deterministic 8x8 battle generator tailored per Theme (C: Salt & Signal, A: Kiln & Flood, B: Railbreaker 1929).
+ * Deterministic 8x8 battle generator with 4 distinct Map Archetypes, Biome hazards,
+ * Battle Mutators, Enemy Counter-Traits, and optional Turn 0 Deployment phase.
  */
 export function generateBattle(
   run: RunState,
   mission: MissionNode,
-  overrideSeed?: number
+  overrideSeed?: number,
+  options?: GenerateBattleOptions
 ): BattleState {
   const seed = ((overrideSeed ?? run.runSeed + mission.seedOffset * 7919) >>> 0) || 1;
   const rng = new SeededRng(seed);
@@ -763,51 +775,164 @@ export function generateBattle(
   }
 
   const at = (x: number, y: number): TileState => tiles[y * gridSize + x];
+  const mapArchetype: MapArchetype =
+    options?.forceArchetype ?? ALL_MAP_ARCHETYPES[rng.nextInt(ALL_MAP_ARCHETYPES.length)];
+  const primaryVoid = mission.themeId === 'railbreaker' ? 'CHASM' : 'WATER';
+  const secondaryVoid = mission.themeId === 'kiln_flood' ? 'WATER' : 'CHASM';
 
-  // Biome-distinct terrain sculpting
-  if (mission.themeId === 'salt_signal') {
-    const waterSlots = [
-      { x: 0, y: 1 }, { x: 0, y: 2 }, { x: 7, y: 1 }, { x: 7, y: 2 },
-      { x: 3, y: 2 }, { x: 4, y: 2 }, { x: 1, y: 4 }, { x: 6, y: 4 },
+  // Sculpt one of 4 distinct tactical arena archetypes
+  let structureSlots: Array<{ x: number; y: number; kind: 'SIGNAL_TOWER' | 'BREAKWATER' | 'RELAY' }>;
+  let playerSpawns: Array<{ x: number; y: number }>;
+
+  if (mapArchetype === 'TWIN_BRIDGES') {
+    // Canal across y=3 with twin bridges at x=2 and x=5 — lethal knockback lanes
+    for (const x of [0, 1, 3, 4, 6, 7]) {
+      at(x, 3).terrain = x === 3 || x === 4 ? secondaryVoid : primaryVoid;
+    }
+    at(0, 2).terrain = primaryVoid;
+    at(7, 2).terrain = primaryVoid;
+    at(1, 2).terrain = 'MOUNTAIN';
+    at(6, 2).terrain = 'MOUNTAIN';
+    if (mission.themeId === 'kiln_flood') {
+      at(2, 4).hazard = 'FIRE';
+      at(5, 4).hazard = 'ACID';
+    } else if (mission.themeId === 'railbreaker') {
+      at(2, 2).hazard = 'MINE';
+      at(5, 2).hazard = 'MINE';
+    } else {
+      at(2, 2).hazard = 'ACID';
+      at(5, 4).hazard = 'MINE';
+    }
+    structureSlots = [
+      { x: 1, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 3, y: 6, kind: 'BREAKWATER' },
+      { x: 4, y: 6, kind: 'RELAY' },
+      { x: 6, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 2, y: 6, kind: 'RELAY' },
+      { x: 5, y: 6, kind: 'BREAKWATER' },
     ];
-    for (let i = 0; i < 4; i++) {
-      const pick = waterSlots[rng.nextInt(waterSlots.length)];
-      at(pick.x, pick.y).terrain = i === 0 ? 'CHASM' : 'WATER';
+    playerSpawns = [
+      { x: 2, y: 5 }, { x: 5, y: 5 }, { x: 3, y: 5 },
+      { x: 4, y: 5 }, { x: 2, y: 6 }, { x: 5, y: 6 },
+    ];
+  } else if (mapArchetype === 'CITADEL_RING') {
+    // Central beacon cluster with outer hazard pockets
+    at(0, 1).terrain = primaryVoid;
+    at(7, 1).terrain = primaryVoid;
+    at(0, 5).terrain = secondaryVoid;
+    at(7, 5).terrain = secondaryVoid;
+    at(0, 3).terrain = primaryVoid;
+    at(7, 3).terrain = primaryVoid;
+    at(2, 2).terrain = 'MOUNTAIN';
+    at(5, 2).terrain = 'MOUNTAIN';
+    if (mission.themeId === 'kiln_flood') {
+      at(1, 3).hazard = 'FIRE';
+      at(6, 3).hazard = 'ACID';
+    } else if (mission.themeId === 'railbreaker') {
+      at(1, 3).hazard = 'MINE';
+      at(6, 3).hazard = 'MINE';
+    } else {
+      at(3, 2).terrain = secondaryVoid;
+      at(6, 3).hazard = 'ACID';
     }
-    at(0, 2).terrain = 'WATER';
-    at(7, 2).terrain = 'WATER';
-    at(rng.nextInt(2) === 0 ? 3 : 4, 3).terrain = 'CHASM';
-  } else if (mission.themeId === 'kiln_flood') {
-    const riverRow = rng.nextInt(2) === 0 ? 2 : 3;
-    at(0, riverRow).terrain = 'WATER';
-    at(1, riverRow).terrain = 'WATER';
-    at(6, riverRow).terrain = 'WATER';
-    at(7, riverRow).terrain = 'WATER';
-    at(rng.nextInt(2) === 0 ? 3 : 4, 2).terrain = 'WATER';
-    at(2, 3).hazard = 'FIRE';
-    at(5, 3).hazard = 'ACID';
+    structureSlots = [
+      { x: 3, y: 4, kind: 'SIGNAL_TOWER' },
+      { x: 4, y: 4, kind: 'RELAY' },
+      { x: 3, y: 5, kind: 'BREAKWATER' },
+      { x: 4, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 2, y: 6, kind: 'RELAY' },
+      { x: 5, y: 6, kind: 'BREAKWATER' },
+    ];
+    playerSpawns = [
+      { x: 2, y: 4 }, { x: 5, y: 4 }, { x: 3, y: 6 },
+      { x: 4, y: 6 }, { x: 2, y: 5 }, { x: 5, y: 5 },
+    ];
+  } else if (mapArchetype === 'CROSSFIRE_YARD') {
+    // Diagonal ridge & kill-pockets engineered for domino & bump chains
+    at(0, 2).terrain = primaryVoid;
+    at(0, 3).terrain = secondaryVoid;
+    at(7, 2).terrain = secondaryVoid;
+    at(7, 3).terrain = primaryVoid;
+    at(2, 2).terrain = 'MOUNTAIN';
+    at(4, 3).terrain = 'MOUNTAIN';
+    at(5, 4).terrain = 'MOUNTAIN';
+    at(3, 2).hazard = mission.themeId === 'kiln_flood' ? 'FIRE' : 'MINE';
+    at(2, 3).hazard = mission.themeId === 'railbreaker' ? 'MINE' : 'ACID';
+    at(5, 2).terrain = primaryVoid;
+    structureSlots = [
+      { x: 1, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 2, y: 6, kind: 'RELAY' },
+      { x: 4, y: 6, kind: 'BREAKWATER' },
+      { x: 6, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 3, y: 5, kind: 'RELAY' },
+      { x: 5, y: 6, kind: 'BREAKWATER' },
+    ];
+    playerSpawns = [
+      { x: 2, y: 5 }, { x: 4, y: 5 }, { x: 5, y: 6 },
+      { x: 1, y: 6 }, { x: 3, y: 6 }, { x: 6, y: 6 },
+    ];
   } else {
-    at(0, 2).terrain = 'CHASM';
-    at(0, 3).terrain = 'CHASM';
-    at(7, 2).terrain = 'CHASM';
-    at(7, 3).terrain = 'CHASM';
-    at(rng.nextInt(2) === 0 ? 3 : 4, 2).terrain = 'CHASM';
-    at(2, 3).hazard = 'MINE';
-    at(5, 3).hazard = 'MINE';
-  }
-
-  // Mountains / Obstacles for bump combos
-  const mountainCandidates = [
-    { x: 2, y: 2 }, { x: 5, y: 2 }, { x: 2, y: 4 },
-    { x: 5, y: 4 }, { x: 1, y: 3 }, { x: 6, y: 3 },
-  ];
-  let mountainsPlaced = 0;
-  for (let attempt = 0; attempt < 12 && mountainsPlaced < 2; attempt++) {
-    const p = mountainCandidates[rng.nextInt(mountainCandidates.length)];
-    if (at(p.x, p.y).terrain === 'GROUND' && at(p.x, p.y).hazard === 'NONE') {
-      at(p.x, p.y).terrain = 'MOUNTAIN';
-      mountainsPlaced++;
+    // BREAKWATER_LINE: classic biome-distinct flanks + central choke
+    if (mission.themeId === 'salt_signal') {
+      const waterSlots = [
+        { x: 0, y: 1 }, { x: 0, y: 2 }, { x: 7, y: 1 }, { x: 7, y: 2 },
+        { x: 3, y: 2 }, { x: 4, y: 2 }, { x: 1, y: 4 }, { x: 6, y: 4 },
+      ];
+      for (let i = 0; i < 4; i++) {
+        const pick = waterSlots[rng.nextInt(waterSlots.length)];
+        at(pick.x, pick.y).terrain = i === 0 ? 'CHASM' : 'WATER';
+      }
+      at(0, 2).terrain = 'WATER';
+      at(7, 2).terrain = 'WATER';
+      at(rng.nextInt(2) === 0 ? 3 : 4, 3).terrain = 'CHASM';
+    } else if (mission.themeId === 'kiln_flood') {
+      const riverRow = rng.nextInt(2) === 0 ? 2 : 3;
+      at(0, riverRow).terrain = 'WATER';
+      at(1, riverRow).terrain = 'WATER';
+      at(6, riverRow).terrain = 'WATER';
+      at(7, riverRow).terrain = 'WATER';
+      at(rng.nextInt(2) === 0 ? 3 : 4, 2).terrain = 'WATER';
+      at(2, 3).hazard = 'FIRE';
+      at(5, 3).hazard = 'ACID';
+    } else {
+      at(0, 2).terrain = 'CHASM';
+      at(0, 3).terrain = 'CHASM';
+      at(7, 2).terrain = 'CHASM';
+      at(7, 3).terrain = 'CHASM';
+      at(rng.nextInt(2) === 0 ? 3 : 4, 2).terrain = 'CHASM';
+      at(2, 3).hazard = 'MINE';
+      at(5, 3).hazard = 'MINE';
     }
+    const mountainCandidates = [
+      { x: 2, y: 2 }, { x: 5, y: 2 }, { x: 2, y: 4 },
+      { x: 5, y: 4 }, { x: 1, y: 3 }, { x: 6, y: 3 },
+    ];
+    let mountainsPlaced = 0;
+    for (let attempt = 0; attempt < 12 && mountainsPlaced < 2; attempt++) {
+      const p = mountainCandidates[rng.nextInt(mountainCandidates.length)];
+      if (at(p.x, p.y).terrain === 'GROUND' && at(p.x, p.y).hazard === 'NONE') {
+        at(p.x, p.y).terrain = 'MOUNTAIN';
+        mountainsPlaced++;
+      }
+    }
+    if (mission.themeId === 'salt_signal') {
+      const midHazardTile = at(rng.nextInt(2) === 0 ? 2 : 5, 3);
+      if (midHazardTile.terrain === 'GROUND' && midHazardTile.structureHp === 0) {
+        midHazardTile.hazard = rng.nextInt(2) === 0 ? 'ACID' : 'MINE';
+      }
+    }
+    structureSlots = [
+      { x: 1, y: 5, kind: 'SIGNAL_TOWER' },
+      { x: 3, y: 6, kind: 'BREAKWATER' },
+      { x: 5, y: 5, kind: 'RELAY' },
+      { x: 6, y: 6, kind: 'SIGNAL_TOWER' },
+      { x: 2, y: 6, kind: 'RELAY' },
+      { x: 4, y: 5, kind: 'BREAKWATER' },
+    ];
+    playerSpawns = [
+      { x: 2, y: 5 }, { x: 4, y: 6 }, { x: 5, y: 6 },
+      { x: 1, y: 6 }, { x: 3, y: 5 }, { x: 4, y: 7 },
+    ];
   }
 
   const remAgg = aggregateRemnantEffects(activeRemnants);
@@ -816,18 +941,20 @@ export function generateBattle(
     ? getEndlessWaveScaling(run.endlessWave ?? 1, run.difficulty)
     : null;
 
+  // Roll deterministic Battle Mutators (enemy counter-mechanics on Bosses, Hard/Ironman, and Endless Wave 2+)
+  const mutators: BattleMutatorId[] =
+    options?.forceMutators ??
+    rollBattleMutators(rng, {
+      mode: run.mode ?? 'CAMPAIGN',
+      wave: run.endlessWave ?? 1,
+      difficulty: run.difficulty,
+      isBoss: mission.isBoss,
+    });
+
   // Protected Structures (4 per battle)
   const hasSeawallRelic = run.sectorRelics.includes('SEAWALL_CAPACITOR');
   const shieldedStructureCount = (hasSeawallRelic ? 2 : 0) + remAgg.structureShieldCount;
 
-  const structureSlots = [
-    { x: 1, y: 5, kind: 'SIGNAL_TOWER' as const },
-    { x: 3, y: 6, kind: 'BREAKWATER' as const },
-    { x: 5, y: 5, kind: 'RELAY' as const },
-    { x: 6, y: 6, kind: 'SIGNAL_TOWER' as const },
-    { x: 2, y: 6, kind: 'RELAY' as const },
-    { x: 4, y: 5, kind: 'BREAKWATER' as const },
-  ];
   let structuresPlaced = 0;
   for (const s of structureSlots) {
     if (structuresPlaced >= 4) break;
@@ -841,22 +968,10 @@ export function generateBattle(
     }
   }
 
-  // Additional Salt & Signal hazard
-  if (mission.themeId === 'salt_signal') {
-    const midHazardTile = at(rng.nextInt(2) === 0 ? 2 : 5, 3);
-    if (midHazardTile.terrain === 'GROUND' && midHazardTile.structureHp === 0) {
-      midHazardTile.hazard = rng.nextInt(2) === 0 ? 'ACID' : 'MINE';
-    }
-  }
-
   const units: Record<number, UnitState> = {};
   let nextEntityId = 1;
 
   const hasOverdriveRelic = run.sectorRelics.includes('OVERDRIVE_PISTONS');
-  const playerSpawns = [
-    { x: 2, y: 5 }, { x: 4, y: 6 }, { x: 5, y: 6 },
-    { x: 1, y: 6 }, { x: 3, y: 5 }, { x: 4, y: 7 },
-  ];
   let pIdx = 0;
   for (const sq of run.squad) {
     const def = PLAYER_UNIT_DEFS[sq.defId] ?? PLAYER_UNIT_DEFS.aegis_ram;
@@ -864,9 +979,22 @@ export function generateBattle(
     for (const cand of playerSpawns) {
       const tile = at(cand.x, cand.y);
       const occupied = Object.values(units).some((u) => u.pos.x === cand.x && u.pos.y === cand.y);
-      if (tile.terrain === 'GROUND' && tile.structureHp === 0 && !occupied) {
+      if (tile.terrain === 'GROUND' && tile.structureHp === 0 && tile.hazard === 'NONE' && !occupied) {
         chosen = cand;
         break;
+      }
+    }
+    // Fallback scan across y >= 5 if archetype slots were occupied
+    if (Object.values(units).some((u) => u.pos.x === chosen.x && u.pos.y === chosen.y)) {
+      outer: for (let y = 5; y < gridSize; y++) {
+        for (let x = 1; x < gridSize - 1; x++) {
+          const tile = at(x, y);
+          const occupied = Object.values(units).some((u) => u.pos.x === x && u.pos.y === y);
+          if (tile.terrain === 'GROUND' && tile.structureHp === 0 && !occupied) {
+            chosen = { x, y };
+            break outer;
+          }
+        }
       }
     }
     const id = nextEntityId++;
@@ -937,6 +1065,8 @@ export function generateBattle(
     }
   }
 
+  const volatileMutator = mutators.includes('VOLATILE_CORES');
+
   enemyIdsToSpawn.forEach((defId, idx) => {
     if (enemySpots.length === 0) return;
     const def = ENEMY_DEFS[defId];
@@ -958,6 +1088,7 @@ export function generateBattle(
       endlessScaling && endlessScaling.enemyShieldChancePct > 0
         ? rng.nextInt(100) < endlessScaling.enemyShieldChancePct
         : false;
+    const traits = assignEnemyTraitsForMutators(mutators, isAlpha, isBossUnit);
 
     units[id] = {
       id,
@@ -975,7 +1106,7 @@ export function generateBattle(
       acted: false,
       flying: def.flying,
       massive: def.massive,
-      explodeOnDeath: def.explodeOnDeath,
+      explodeOnDeath: def.explodeOnDeath || (!isBossUnit && volatileMutator),
       explodeOnAnyDeath: def.explodeOnAnyDeath,
       priority: def.priority + idx,
       weapons: def.weaponIds.map((wid) => ({ weaponId: wid, upgradedDmg: 0, upgradedPush: 0 })),
@@ -984,6 +1115,7 @@ export function generateBattle(
       xp: 0,
       level: 1,
       isAlpha: isAlpha || undefined,
+      traits: traits.length > 0 ? traits : undefined,
     };
   });
 
@@ -1023,6 +1155,8 @@ export function generateBattle(
   const bumpBonusDamage =
     (run.sectorRelics.includes('KILN_FORGING') ? 1 : 0) + remAgg.bumpBonusDmg;
 
+  const enableDeployment = Boolean(options?.enableDeployment);
+
   const state: BattleState = {
     gridSize,
     themeId: mission.themeId,
@@ -1034,9 +1168,11 @@ export function generateBattle(
     enemyDmgBonus: endlessScaling?.enemyDmgBonus ?? 0,
     enemyArmorChancePct: endlessScaling?.enemyArmorChancePct ?? 0,
     enemyShieldChancePct: endlessScaling?.enemyShieldChancePct ?? 0,
+    mapArchetype,
+    mutators,
     turnNumber: 1,
     maxTurns: endlessScaling ? endlessScaling.maxTurns : mission.isBoss ? 5 : 4,
-    phase: 'PLAYER_TURN',
+    phase: enableDeployment ? 'DEPLOYMENT' : 'PLAYER_TURN',
     integrity: run.integrity,
     maxIntegrity: run.maxIntegrity,
     tiles,
@@ -1070,15 +1206,17 @@ export function generateBattle(
     },
   };
 
-  planAllEnemiesAndNextSpawns({
-    state,
-    events: [],
-    deathQueue: [],
-    deathProcessed: new Set<number>(),
-    activeAttackerId: null,
-  });
+  if (!enableDeployment) {
+    planAllEnemiesAndNextSpawns({
+      state,
+      events: [],
+      deathQueue: [],
+      deathProcessed: new Set<number>(),
+      activeAttackerId: null,
+    });
+    state.turnStartSnapshotJson = JSON.stringify({ ...state, turnStartSnapshotJson: '' });
+  }
 
-  state.turnStartSnapshotJson = JSON.stringify({ ...state, turnStartSnapshotJson: '' });
   return state;
 }
 

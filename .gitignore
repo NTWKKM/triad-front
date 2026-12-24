@@ -4,8 +4,4 @@ coverage/
 .vite/
 .env
 .env.*
-*.db
-*.sqlite
-*.sqlite-*
-packages/server/data/
 .DS_Store

@@ -19,12 +19,25 @@ export type HazardType = 'NONE' | 'FIRE' | 'ACID' | 'SMOKE' | 'MINE';
 export type Team = 'PLAYER' | 'ENEMY';
 
 export type BattlePhase =
+  | 'DEPLOYMENT'
   | 'PLAYER_TURN'
   | 'ENEMY_ACTING'
   | 'ENV_HAZARD'
   | 'SPAWN_PHASE'
   | 'BATTLE_WON'
   | 'BATTLE_LOST';
+
+export type EnemyTrait = 'ANCHORED' | 'REACTIVE_SHIELD' | 'ENRAGE' | 'VAMPIRIC_SURGE';
+
+export type BattleMutatorId =
+  | 'IRON_ANCHORS'
+  | 'REACTIVE_CARAPACE'
+  | 'OVERCLOCKED_SWARM'
+  | 'VOLATILE_CORES'
+  | 'HIGH_TIDE'
+  | 'CORROSIVE_FALLOUT';
+
+export type MapArchetype = 'BREAKWATER_LINE' | 'TWIN_BRIDGES' | 'CITADEL_RING' | 'CROSSFIRE_YARD';
 
 export const STATUS_FIRE = 1 << 0;
 export const STATUS_ACID = 1 << 1;
@@ -129,6 +142,10 @@ export interface UnitState {
   xp: number;
   level: number;
   isAlpha?: boolean;
+  traits?: EnemyTrait[];
+  reactiveShieldUsed?: boolean;
+  enrageBonus?: number;
+  bonusMoveAvailable?: boolean;
 }
 
 export interface MoveUndoRecord {
@@ -185,9 +202,13 @@ export interface BattleState {
   enemyDmgBonus?: number;
   enemyArmorChancePct?: number;
   enemyShieldChancePct?: number;
+  mapArchetype?: MapArchetype;
+  mutators?: BattleMutatorId[];
 }
 
 export type GameCommand =
+  | { type: 'REPOSITION_UNIT'; unitId: number; to: Vec2i }
+  | { type: 'CONFIRM_DEPLOYMENT' }
   | { type: 'MOVE'; unitId: number; to: Vec2i }
   | { type: 'UNDO_MOVE' }
   | { type: 'USE_WEAPON'; unitId: number; weaponIndex: number; target: Vec2i }
@@ -199,7 +220,7 @@ export type GameEvent =
   | { type: 'MOVED'; unitId: number; from: Vec2i; to: Vec2i }
   | { type: 'SWAPPED'; unitAId: number; unitBId: number; posA: Vec2i; posB: Vec2i }
   | { type: 'WEAPON_FIRED'; unitId: number; weaponId: string; from: Vec2i; target: Vec2i; delivery: WeaponDelivery }
-  | { type: 'DAMAGED'; unitId: number; amount: number; source: 'WEAPON' | 'BUMP' | 'FIRE' | 'MINE' | 'EXPLOSION' | 'ENV' | 'SPAWN'; blockedBy?: 'SHIELD' | 'FROZEN' }
+  | { type: 'DAMAGED'; unitId: number; amount: number; source: 'WEAPON' | 'BUMP' | 'FIRE' | 'MINE' | 'EXPLOSION' | 'ENV' | 'SPAWN' | 'REFLECT' | 'OVERKILL'; blockedBy?: 'SHIELD' | 'FROZEN'; attackerTeam?: Team; attackerId?: number }
   | { type: 'PUSHED'; unitId: number; from: Vec2i; to: Vec2i }
   | { type: 'COLLIDED'; unitId: number; at: Vec2i; intoPos: Vec2i; targetUnitId?: number }
   | { type: 'STATUS_APPLIED'; unitId: number; status: string }
@@ -210,6 +231,8 @@ export type GameEvent =
   | { type: 'SPAWNED'; unitId: number; defId: string; pos: Vec2i }
   | { type: 'REPAIRED'; unitId: number; healAmount: number }
   | { type: 'REMNANT_COLLECTED'; remnantId: AncientRemnantId; pos: Vec2i; unitId: number }
+  | { type: 'SYNERGY_TRIGGERED'; kind: 'OVERKILL_SPLASH' | 'HAZARD_TRAIL' | 'KILL_MOVE_RESET' | 'STATUS_SPREAD' | 'FRIENDLY_FIRE_AMP' | 'SHIELD_REFLECT' | 'SWAP_AMBUSH'; pos: Vec2i; unitId?: number; amount?: number }
+  | { type: 'MUTATOR_TRIGGERED'; kind: 'ANCHORED_RESIST' | 'REACTIVE_SHIELD' | 'ENRAGED' | 'CORROSIVE_FALLOUT'; pos: Vec2i; unitId?: number }
   | { type: 'UNDO_APPLIED' }
   | { type: 'TURN_RESET' }
   | { type: 'PHASE_CHANGED'; phase: BattlePhase; turnNumber: number }
@@ -220,6 +243,39 @@ export interface ResolveResult {
   events: GameEvent[];
   ok: boolean;
   error?: string;
+}
+
+export interface EndTurnStep {
+  kind: 'AURA' | 'FIRE' | 'ENEMY_ATTACK' | 'ENV_HAZARD' | 'SPAWN' | 'NEXT_TURN_PLAN';
+  actorId?: number;
+  labelEn: string;
+  labelTh: string;
+  stateAfter: BattleState;
+  events: GameEvent[];
+  durationMs: number;
+}
+
+export interface EndTurnPlaybackPlan {
+  steps: EndTurnStep[];
+  finalState: BattleState;
+  allEvents: GameEvent[];
+}
+
+export interface FriendlyFireHit {
+  attackerId: number;
+  victimId: number;
+  damage: number;
+  killed: boolean;
+  pos: Vec2i;
+}
+
+export interface TurnRiskAnalysis {
+  exactIntegrityLoss: number;
+  threatenedStructureKeys: string[];
+  friendlyFireHits: FriendlyFireHit[];
+  playerDeaths: number[];
+  enemyDeaths: number[];
+  structureHits: Array<{ pos: Vec2i; amount: number; blockedByShield: boolean }>;
 }
 
 export interface MissionNode {

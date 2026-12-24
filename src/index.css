@@ -5,6 +5,20 @@
   --font-body: 'Plus Jakarta Sans', 'Noto Sans Thai', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', monospace;
   --ui-scale: 1;
+
+  /* Into the Breach Tactical Chassis Palette */
+  --itb-bg-deep: #07101b;
+  --itb-panel: #0d1a28;
+  --itb-panel-raised: #132538;
+  --itb-panel-dark: #08121d;
+  --itb-border: #2c4a68;
+  --itb-border-bright: #467099;
+  --itb-amber: #f59e0b;
+  --itb-orange: #f97316;
+  --itb-cyan: #38bdf8;
+  --itb-teal: #2dd4bf;
+  --itb-danger: #ef4444;
+  --itb-success: #22c55e;
 }
 
 html,
@@ -15,7 +29,7 @@ body,
   margin: 0;
   padding: 0;
   font-family: var(--font-body);
-  background-color: #07111e;
+  background-color: var(--itb-bg-deep);
   color: #eef4f8;
 }
 
@@ -34,8 +48,162 @@ body,
 
 .hud-text-stroke {
   paint-order: stroke fill;
-  -webkit-text-stroke: 2px rgba(5, 12, 22, 0.85);
-  text-shadow: 0 2px 6px rgba(3, 8, 16, 0.9);
+  -webkit-text-stroke: 2px rgba(5, 12, 22, 0.88);
+  text-shadow: 0 2px 6px rgba(3, 8, 16, 0.92);
+}
+
+/* Machined Into-the-Breach Tactical Panels (Crisp, opaque, zero backdrop-blur) */
+.itb-panel {
+  background-color: rgba(11, 23, 37, 0.96);
+  border: 2px solid #294664;
+  box-shadow:
+    inset 0 1px 0 rgba(148, 197, 240, 0.14),
+    inset 0 -2px 0 rgba(3, 9, 17, 0.65),
+    0 6px 0 rgba(3, 9, 17, 0.55),
+    0 10px 24px rgba(2, 6, 14, 0.55);
+}
+
+.itb-panel-flat {
+  background-color: rgba(10, 21, 34, 0.96);
+  border: 1.5px solid #25415e;
+  box-shadow:
+    inset 0 1px 0 rgba(148, 197, 240, 0.11),
+    0 4px 14px rgba(2, 6, 14, 0.45);
+}
+
+.itb-chamfer {
+  clip-path: polygon(
+    0 6px,
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px)
+  );
+}
+
+.itb-btn-primary {
+  background-color: #f59e0b;
+  color: #07101b;
+  border: 2px solid #fde68a;
+  box-shadow:
+    inset 0 -2px 0 rgba(146, 64, 14, 0.55),
+    0 4px 0 rgba(7, 16, 27, 0.85);
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), background-color 110ms ease;
+}
+
+.itb-btn-primary:hover:not(:disabled) {
+  background-color: #fbbf24;
+  transform: translateY(-1px);
+}
+
+.itb-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.itb-btn-secondary {
+  background-color: #12263b;
+  color: #e6f0f8;
+  border: 1.5px solid #305375;
+  box-shadow:
+    inset 0 1px 0 rgba(148, 197, 240, 0.14),
+    0 3px 0 rgba(4, 10, 18, 0.75);
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), border-color 110ms ease, background-color 110ms ease;
+}
+
+.itb-btn-secondary:hover:not(:disabled) {
+  background-color: #193450;
+  border-color: #5484b2;
+  transform: translateY(-1px);
+}
+
+.itb-btn-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Hazard Caution Stripes for Danger Banners & Threatened Cells */
+.itb-hazard-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 68, 68, 0.92) 0px,
+    rgba(239, 68, 68, 0.92) 5px,
+    rgba(127, 29, 29, 0.95) 5px,
+    rgba(127, 29, 29, 0.95) 10px
+  );
+}
+
+.itb-grid-cell-lit {
+  background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 55%, #d97706 100%);
+  border: 1.5px solid #fef3c7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 0 8px rgba(245, 158, 11, 0.35);
+}
+
+.itb-grid-cell-risk {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #ef4444 0px,
+    #ef4444 4px,
+    #991b1b 4px,
+    #991b1b 8px
+  );
+  border: 1.5px solid #fecaca;
+  animation: itb-risk-flash 0.85s ease-in-out infinite;
+}
+
+.itb-grid-cell-empty {
+  background: #081320;
+  border: 1.5px solid #223b55;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes itb-risk-flash {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes itb-endturn-ready {
+  0%, 100% {
+    box-shadow:
+      inset 0 -2px 0 rgba(146, 64, 14, 0.55),
+      0 4px 0 rgba(7, 16, 27, 0.85),
+      0 0 0 2px rgba(251, 191, 36, 0.9);
+  }
+  50% {
+    box-shadow:
+      inset 0 -2px 0 rgba(146, 64, 14, 0.55),
+      0 4px 0 rgba(7, 16, 27, 0.85),
+      0 0 0 5px rgba(251, 191, 36, 0.25);
+  }
+}
+
+.itb-endturn-ready {
+  animation: itb-endturn-ready 1.4s ease-in-out infinite;
+}
+
+/* Custom crisp scrollbars for dark command drawers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #07111c;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #254361;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3d6b96;
 }
 
 @media (prefers-reduced-motion: reduce) {
